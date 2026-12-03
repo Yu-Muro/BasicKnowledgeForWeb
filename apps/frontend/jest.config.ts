@@ -30,6 +30,7 @@ const customJestConfig: Config = {
 const MSW_ESM_PACKAGES = [
     'msw',
     '@msw/url',
+    'cookie',
     '@mswjs/interceptors',
     'until-async',
     'rettime',
