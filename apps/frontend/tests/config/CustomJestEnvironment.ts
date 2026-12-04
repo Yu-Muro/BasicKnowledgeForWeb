@@ -28,6 +28,17 @@ hijackModule('@asamuzakjp/css-color/dist/cjs/index.cjs', cssColorMock);
 export default class CustomJestEnvironment extends JsdomEnvironment {
     override async setup() {
         await super.setup();
+        Object.assign(this.global, {
+            fetch,
+            Request,
+            Response,
+            Headers,
+            FormData,
+            Blob,
+            File,
+            AbortController,
+            AbortSignal,
+        });
         const globalForAct = this.global as typeof globalThis & {
             window?: { IS_REACT_ACT_ENVIRONMENT?: boolean };
             IS_REACT_ACT_ENVIRONMENT?: boolean;
