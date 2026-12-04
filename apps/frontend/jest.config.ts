@@ -29,6 +29,8 @@ const customJestConfig: Config = {
 // MSW v2 (純粋 ESM) に必要なパッケージを変換対象にするよう後処理で置き換える。
 const MSW_ESM_PACKAGES = [
     'msw',
+    '@msw/url',
+    'cookie',
     '@mswjs/interceptors',
     'until-async',
     'rettime',
