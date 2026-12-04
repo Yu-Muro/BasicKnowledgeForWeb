@@ -1,4 +1,4 @@
-import { createDatabaseClient, type Env } from '@backend/src/db/connection';
+import type { Env } from '@backend/src/db/connection';
 import { DepartmentRepository } from '@backend/src/infrastructure/repositories/departments/DepartmentRepository';
 import type { IDepartmentRepository } from '@backend/src/infrastructure/repositories/departments/IDepartmentRepository';
 import {
@@ -15,18 +15,20 @@ import { GetDepartmentsUseCase } from '@backend/src/use-cases/department/GetDepa
 import { UpdateDepartmentUseCase } from '@backend/src/use-cases/department/UpdateDepartmentUseCase';
 import { Hono } from 'hono';
 import type { ContentEditVariables } from '../middleware/contentEditMiddleware';
-
-type DepartmentRepositoryFactory = (env: Env) => IDepartmentRepository;
+import { departmentWriteMiddleware } from '../middleware/departmentWriteMiddleware';
+import type { RepositoryFactory } from './requestDatabase';
 
 export function createDepartmentRoutes(
-    repositoryFactory: DepartmentRepositoryFactory = (env) =>
-        new DepartmentRepository(createDatabaseClient(env)),
+    repositoryFactory: RepositoryFactory<IDepartmentRepository> = (
+        _env,
+        database,
+    ) => new DepartmentRepository(database()),
 ) {
     const app = new Hono<{ Bindings: Env; Variables: ContentEditVariables }>();
     const ADMIN_ROLES = ['admin'];
 
     app.get('/departments', async (c) => {
-        const repository = repositoryFactory(c.env);
+        const repository = repositoryFactory(c.env, c.get('databaseClient'));
         const useCase = new GetDepartmentsUseCase(repository);
         return getDepartments(c, useCase);
     });
@@ -35,8 +37,12 @@ export function createDepartmentRoutes(
         '/departments',
         authMiddleware,
         roleGuard(ADMIN_ROLES),
+        departmentWriteMiddleware,
         async (c) => {
-            const repository = repositoryFactory(c.env);
+            const repository = repositoryFactory(
+                c.env,
+                c.get('databaseClient'),
+            );
             const useCase = new CreateDepartmentUseCase(repository);
             return createDepartment(c, useCase);
         },
@@ -46,8 +52,12 @@ export function createDepartmentRoutes(
         '/departments/:id',
         authMiddleware,
         roleGuard(ADMIN_ROLES),
+        departmentWriteMiddleware,
         async (c) => {
-            const repository = repositoryFactory(c.env);
+            const repository = repositoryFactory(
+                c.env,
+                c.get('databaseClient'),
+            );
             const useCase = new UpdateDepartmentUseCase(repository);
             return updateDepartment(c, useCase);
         },
@@ -57,8 +67,12 @@ export function createDepartmentRoutes(
         '/departments/:id',
         authMiddleware,
         roleGuard(ADMIN_ROLES),
+        departmentWriteMiddleware,
         async (c) => {
-            const repository = repositoryFactory(c.env);
+            const repository = repositoryFactory(
+                c.env,
+                c.get('databaseClient'),
+            );
             const useCase = new DeleteDepartmentUseCase(repository);
             return deleteDepartment(c, useCase);
         },

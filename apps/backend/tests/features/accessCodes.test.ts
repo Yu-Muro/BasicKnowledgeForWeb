@@ -413,6 +413,31 @@ describe('DELETE /api/access-codes/:id', () => {
 // ─── GET /api/access-codes/:id ────────────────────────────────────────────────
 
 describe('GET /api/access-codes/:id', () => {
+    it.each(['GET', 'HEAD'])(
+        '自身の会期トークンで別会期を取得できない (%s)',
+        async (method) => {
+            const findById = jest
+                .fn<IAccessCodeRepository['findById']>()
+                .mockResolvedValue(newerAccessCode);
+            const app = createTestAppWithAccessCodes(
+                createMockAccessCodeRepository({ findById }),
+            );
+            const response = await app.request(
+                `/api/access-codes/${newerAccessCode.id}`,
+                {
+                    method,
+                    headers: {
+                        Cookie: `access_token=${userAccessToken}`,
+                        'x-event-id': validAccessCode.id,
+                    },
+                },
+                mockEnv,
+            );
+            expect(response.status).toBe(403);
+            expect(findById).not.toHaveBeenCalled();
+        },
+    );
+
     const targetId = validAccessCode.id;
 
     it('有効な access_token（event_id 一致）と x-event-id ヘッダーで 200 と code が返ること', async () => {

@@ -1,9 +1,9 @@
 {
   "version": "1",
   "dialect": "cockroach",
-  "id": "ca596f95-5178-4279-892d-6c9e06e93f99",
+  "id": "61749e2a-a2d8-452e-ba60-c541a4f1cdfd",
   "prevIds": [
-    "d1c4cc87-ed22-4ca0-b2a5-baf6d46fd56f"
+    "ca596f95-5178-4279-892d-6c9e06e93f99"
   ],
   "ddl": [
     {
@@ -1389,7 +1389,7 @@
       "typeSchema": null,
       "notNull": true,
       "dimensions": 0,
-      "default": null,
+      "default": "''",
       "generated": null,
       "identity": null,
       "name": "password",
@@ -2021,6 +2021,19 @@
       "table": "users",
       "schema": "public",
       "entityType": "indexes"
+    },
+    {
+      "type": "int4",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "0",
+      "generated": null,
+      "identity": null,
+      "name": "session_version",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "users"
     }
   ],
   "renames": []

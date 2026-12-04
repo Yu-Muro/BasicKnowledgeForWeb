@@ -26,6 +26,7 @@ export const users = cockroachTable('users', {
     createdAt: timestamp('created_at').defaultNow(),
     updatedAt: timestamp('updated_at').defaultNow(),
     deletedAt: timestamp('deleted_at'),
+    sessionVersion: int4('session_version').notNull().default(0),
     emailVerified: boolean('email_verified').notNull().default(false),
     image: text('image'),
 });

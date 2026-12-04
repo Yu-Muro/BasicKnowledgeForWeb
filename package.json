@@ -1,13 +1,16 @@
 {
     "name": "basic-knowledge-for-web",
     "devDependencies": {
-        "@biomejs/biome": "^2.5.7",
+        "@biomejs/biome": "^2.6.9",
         "@cloudflare/workers-types": "^4.20260702.1",
+        "@swc/core": "^1.16.22",
+        "@swc/jest": "^0.2.39",
         "@types/jest": "^30.0.0",
-        "@types/node": "^24.13.3",
-        "jest": "^30.4.2",
-        "tsx": "^4.23.12",
-        "wrangler": "^4.120.0"
+        "@types/node": "^26.6.6",
+        "esbuild-register": "^3.6.0",
+        "jest": "^30.5.2",
+        "tsx": "^4.23.15",
+        "wrangler": "^4.156.0"
     },
     "private": true,
     "workspaces": [

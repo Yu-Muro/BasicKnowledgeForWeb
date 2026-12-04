@@ -1,7 +1,7 @@
 import { compare } from 'bcryptjs';
 import { getCookie } from 'hono/cookie';
 import { createMiddleware } from 'hono/factory';
-import { verify } from 'hono/jwt';
+import { sign, verify } from 'hono/jwt';
 import type { Env } from '../../src/db/connection';
 import type { IAuthenticationRepository } from '../../src/infrastructure/repositories/auth/IAuthenticationRepository';
 import type { IUserRepository } from '../../src/infrastructure/repositories/user/IUserRepository';
@@ -39,12 +39,13 @@ export function testAuthentication(
                 headers.get('Cookie') ?? '',
             )?.[1];
             if (!token) return null;
-            try {
-                return (await verify(token, env.JWT_SECRET, 'HS256'))
-                    .id as string;
-            } catch {
-                return null;
+            const claims = await verify(token, env.JWT_SECRET, 'HS256').catch(() => null);
+            if (!claims) return null;
+            if (users) {
+                const current = await users.findById(claims.id as string);
+                if (current && (claims.sessionVersion ?? 0) !== current.sessionVersion) return null;
             }
+            return claims.id as string;
         },
         async signIn(email, password) {
             const user = await users?.findByEmail(email);
@@ -70,7 +71,7 @@ export function testAuthentication(
                 {
                     headers: {
                         'Set-Cookie':
-                            'auth_token=opaque-session-fixture; HttpOnly; Path=/',
+                            `auth_token=${await sign({ id: user.id, sessionVersion: user.sessionVersion, exp: Math.floor(Date.now() / 1000) + 3600 }, env.JWT_SECRET)}; HttpOnly; Path=/`,
                     },
                 },
             );

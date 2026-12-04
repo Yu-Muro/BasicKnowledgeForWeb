@@ -1,6 +1,6 @@
 import { verify } from 'hono/jwt';
 import { type NextRequest, NextResponse } from 'next/server';
-import { fetchFromBackend } from './app/lib/backendFetch';
+import { AuthLookupError, fetchCurrentUser } from './app/lib/authLookup';
 
 // JWT_SECRET は Edge Runtime では process.env から取得
 const JWT_SECRET = process.env.JWT_SECRET ?? '';
@@ -23,19 +23,22 @@ async function verifyToken<T>(token: string): Promise<T | null> {
 }
 
 async function verifyAuthToken(token: string): Promise<AuthPayload | null> {
+    return fetchCurrentUser(token) as Promise<AuthPayload | null>;
+}
+
+// Public entry points remain available even when account lookup is blocked.
+async function verifyPublicAuthToken(
+    token: string,
+): Promise<AuthPayload | null> {
     try {
-        const res = await fetchFromBackend('/api/auth/me', {
-            headers: { Cookie: `auth_token=${token}` },
-            cache: 'no-store',
-        });
-        if (!res.ok) return null;
-        return (await res.json()) as AuthPayload;
-    } catch {
-        return null;
+        return await verifyAuthToken(token);
+    } catch (error) {
+        if (error instanceof AuthLookupError) return null;
+        throw error;
     }
 }
 
-// コンテンツページ: access_token またはスタッフ・管理者のセッション が必要
+// コンテンツページ: access_token またはスタッフ・管理者のセッションが必要
 const CONTENT_PATHS = [
     '/',
     '/timetable',
@@ -55,14 +58,14 @@ const ADMIN_PATHS = ['/admin', '/departments'];
 // 公開ページ（認証不要）
 const PUBLIC_PATHS = ['/login', '/register', '/access'];
 
-export async function middleware(request: NextRequest) {
+async function protectRoute(request: NextRequest) {
     const { pathname } = request.nextUrl;
     const authToken = request.cookies.get('auth_token')?.value;
     const accessToken = request.cookies.get('access_token')?.value;
 
     if (pathname.startsWith('/login')) {
         if (authToken) {
-            const auth = await verifyAuthToken(authToken);
+            const auth = await verifyPublicAuthToken(authToken);
             if (auth && ['admin', 'user'].includes(auth.role)) {
                 debugLog('redirecting /login -> /dashboard (admin token)', {
                     role: auth.role,
@@ -81,19 +84,14 @@ export async function middleware(request: NextRequest) {
     }
 
     if (pathname.startsWith('/access')) {
+        if (accessToken && (await verifyToken<AccessPayload>(accessToken)))
+            return NextResponse.redirect(new URL('/', request.url));
         if (authToken) {
-            const auth = await verifyAuthToken(authToken);
+            const auth = await verifyPublicAuthToken(authToken);
             if (auth && ['admin', 'user'].includes(auth.role)) {
                 debugLog('redirecting /access -> / (admin token)', {
                     role: auth.role,
                 });
-                return NextResponse.redirect(new URL('/', request.url));
-            }
-        }
-        if (accessToken) {
-            const access = await verifyToken<AccessPayload>(accessToken);
-            if (access) {
-                debugLog('redirecting /access -> / (access token)', {});
                 return NextResponse.redirect(new URL('/', request.url));
             }
         }
@@ -156,23 +154,24 @@ export async function middleware(request: NextRequest) {
             (p) => pathname === p || pathname.startsWith(`${p}/`),
         )
     ) {
+        if (accessToken && (await verifyToken<AccessPayload>(accessToken)))
+            return NextResponse.next();
         // admin はユーザー認証で通過
         if (authToken) {
-            const auth = await verifyAuthToken(authToken);
+            const auth = await verifyAuthToken(authToken).catch(
+                (error: unknown) => {
+                    if (
+                        error instanceof AuthLookupError &&
+                        error.status === 403
+                    )
+                        return null;
+                    throw error;
+                },
+            );
             if (auth && ['admin', 'user'].includes(auth.role)) {
                 debugLog('allow content with admin token', {
                     pathname,
                     role: auth.role,
-                });
-                return NextResponse.next();
-            }
-        }
-        // 一般ユーザーはアクセスコードで通過
-        if (accessToken) {
-            const access = await verifyToken<AccessPayload>(accessToken);
-            if (access) {
-                debugLog('allow content with access token', {
-                    pathname,
                 });
                 return NextResponse.next();
             }
@@ -186,6 +185,25 @@ export async function middleware(request: NextRequest) {
     }
 
     return NextResponse.next();
+}
+
+export async function middleware(request: NextRequest) {
+    try {
+        return await protectRoute(request);
+    } catch (error) {
+        if (!(error instanceof AuthLookupError)) throw error;
+        return new NextResponse(
+            `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>認証情報の確認</title></head><body><main><h1>認証情報を確認できませんでした</h1><p>${error.message}</p><p><a href="">もう一度試す</a></p></main></body></html>`,
+            {
+                status: error.status,
+                headers: {
+                    'Content-Type': 'text/html; charset=utf-8',
+                    'Cache-Control': 'no-store',
+                    ...(error.status === 503 ? { 'Retry-After': '30' } : {}),
+                },
+            },
+        );
+    }
 }
 
 export const config = {

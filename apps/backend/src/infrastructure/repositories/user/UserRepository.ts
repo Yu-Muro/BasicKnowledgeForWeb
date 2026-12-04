@@ -1,6 +1,6 @@
 import type { createDatabaseClient } from '@backend/src/db/connection';
 import { authAccounts, authSessions, users } from '@backend/src/db/schema';
-import { and, desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 import type { IUserRepository, NewUser, User } from './IUserRepository';
 
 type DatabaseClient = Pick<
@@ -11,19 +11,26 @@ type DatabaseClient = Pick<
 export class UserRepository implements IUserRepository {
     constructor(private readonly db: DatabaseClient) {}
 
-    async findAll(): Promise<User[]> {
+    async findAll(deleted = false): Promise<User[]> {
         return this.db
             .select()
             .from(users)
-            .where(isNull(users.deletedAt))
+            .where(
+                deleted ? isNotNull(users.deletedAt) : isNull(users.deletedAt),
+            )
             .orderBy(desc(users.createdAt));
     }
 
-    async findById(id: string): Promise<User | null> {
+    async findById(id: string, includeDeleted = false): Promise<User | null> {
         const [user] = await this.db
             .select()
             .from(users)
-            .where(and(eq(users.id, id), isNull(users.deletedAt)))
+            .where(
+                and(
+                    eq(users.id, id),
+                    includeDeleted ? undefined : isNull(users.deletedAt),
+                ),
+            )
             .limit(1);
         return user ?? null;
     }
@@ -97,14 +104,41 @@ export class UserRepository implements IUserRepository {
             .returning();
         return row ?? null;
     }
-    async softDelete(id: string): Promise<boolean> {
-        const now = new Date();
-        const rows = await this.db
+    async restore(
+        id: string,
+        departmentId: string | null,
+        expectedSessionVersion: number,
+    ): Promise<User | null> {
+        const [row] = await this.db
             .update(users)
-            .set({ deletedAt: now, updatedAt: now })
-            .where(and(eq(users.id, id), isNull(users.deletedAt)))
-            .returning({ id: users.id });
-        return rows.length > 0;
+            .set({
+                deletedAt: null,
+                departmentId,
+                updatedAt: new Date(),
+                sessionVersion: sql`${users.sessionVersion} + 1`,
+            })
+            .where(
+                and(
+                    eq(users.id, id),
+                    isNotNull(users.deletedAt),
+                    eq(users.sessionVersion, expectedSessionVersion),
+                ),
+            )
+            .returning();
+        return row ?? null;
+    }
+    async softDelete(id: string): Promise<boolean> {
+        return this.db.transaction(async (tx) => {
+            const now = new Date();
+            const rows = await tx
+                .update(users)
+                .set({ deletedAt: now, updatedAt: now, departmentId: null })
+                .where(and(eq(users.id, id), isNull(users.deletedAt)))
+                .returning({ id: users.id });
+            if (rows.length === 0) return false;
+            await tx.delete(authSessions).where(eq(authSessions.userId, id));
+            return true;
+        });
     }
     async updatePassword(id: string, hashedPassword: string): Promise<void> {
         await this.db.transaction(async (tx) => {

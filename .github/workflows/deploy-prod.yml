@@ -47,6 +47,14 @@ jobs:
     needs: deploy-email-worker
     environment: prod
     steps:
+      - name: Validate authentication secret
+        env:
+          BETTER_AUTH_SECRET: ${{ secrets.BETTER_AUTH_SECRET }}
+        run: |
+          if [ "${#BETTER_AUTH_SECRET}" -lt 32 ]; then
+            echo "::error::Register BETTER_AUTH_SECRET with at least 32 characters before deploying."
+            exit 1
+          fi
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -55,22 +63,21 @@ jobs:
       - name: Setup Bun workspace
         uses: $/.github/actions/setup-bun-project
 
-      - name: Run backward-compatible database migrations
-        run: |
-          cd apps/backend
-          bun run db:migrate:expand
-        env:
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
-
-      # Auth/session/permission reads must observe revocation immediately.
-      - name: Disable Hyperdrive query caching for authentication
+      - name: Disable stale authentication reads in Hyperdrive
         uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           command: hyperdrive update 5a36ae3ca5ed4a4697040c00685f213e --caching-disabled
           workingDirectory: apps/backend
-          environment: prod
+
+      - name: Run backward-compatible database migrations
+        run: |
+          cd apps/backend
+          bun run db:migrate:expand
+          bun scripts/assert-auth-migration.ts
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
 
       - name: Deploy to Cloudflare Workers (Production)
         id: deploy-backend
@@ -89,13 +96,6 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           JWT_SECRET: ${{ secrets.JWT_SECRET }}
           BETTER_AUTH_SECRET: ${{ secrets.BETTER_AUTH_SECRET }}
-
-      - name: Finalize database migrations after backend deployment
-        run: |
-          cd apps/backend
-          bun run db:migrate
-        env:
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
 
       - name: Notify deployment
         env:
@@ -154,3 +154,23 @@ jobs:
           echo "✅ Frontend deployed to production environment successfully!"
           echo "Worker: basic-knowledge-for-web-frontend"
           echo "Deployment URL: ${DEPLOYMENT_URL}"
+
+  finalize-migrations:
+    needs: deploy-frontend
+    runs-on: ubuntu-latest
+    environment: prod
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Bun workspace
+        uses: $/.github/actions/setup-bun-project
+
+      - name: Finalize department migration after both applications deploy
+        run: |
+          cd apps/backend
+          bun run db:migrate
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}

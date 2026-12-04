@@ -4,9 +4,11 @@ import type {
     User,
 } from '@backend/src/infrastructure/repositories/user/IUserRepository';
 import { contentAccessMiddleware } from '@backend/src/presentation/middleware/contentAccessMiddleware';
+import { createAuthenticationContext } from '@backend/src/presentation/routes/authenticationContext';
 import { createAuthRoutes } from '@backend/src/presentation/routes/authRoutes';
 import { createDepartmentRoutes } from '@backend/src/presentation/routes/departmentRoutes';
 import { createSessionValidation } from '@backend/src/presentation/routes/sessionValidation';
+import { createRoomRoutes } from '@backend/src/presentation/routes/roomRoutes';
 import { createUserRoutes } from '@backend/src/presentation/routes/userRoutes';
 import { describe, expect, it, jest } from '@jest/globals';
 import { Hono } from 'hono';
@@ -29,6 +31,7 @@ const admin: User = {
     createdAt: null,
     updatedAt: null,
     deletedAt: null,
+    sessionVersion: 0,
 };
 function repository(overrides: Partial<IUserRepository> = {}): IUserRepository {
     return {
@@ -38,6 +41,7 @@ function repository(overrides: Partial<IUserRepository> = {}): IUserRepository {
         create: async () => admin,
         updateRole: async () => admin,
         updateDepartment: async () => admin,
+        restore: async () => null,
         softDelete: async () => true,
         updatePassword: async () => {},
         ...overrides,
@@ -46,21 +50,26 @@ function repository(overrides: Partial<IUserRepository> = {}): IUserRepository {
 async function cookie(role = 'admin') {
     return `auth_token=${await sign({ id, role, exp: Math.floor(Date.now() / 1000) + 3600 }, env.JWT_SECRET)}`;
 }
-function app(repo: IUserRepository) {
+function app(repo: IUserRepository, pending = false) {
     const app = new Hono<{ Bindings: Env }>();
     app.use(
         '/api/*',
-        createSessionValidation(
+        createAuthenticationContext(
             () => repo,
-            async (env) => testAuthentication(env),
+            () => ({ isDepartmentMigrationPending: async () => pending }),
         ),
     );
+    app.use('/api/*', createSessionValidation(() => repo, async (env) => testAuthentication(env, repo)));
     app.route(
         '/api',
         createAuthRoutes(
             () => repo,
             async (env) => testAuthentication(env, repo),
         ),
+    );
+    app.route('/api', createRoomRoutes());
+    app.get('/api/future-content', contentAccessMiddleware, (c) =>
+        c.json({ items: [] }),
     );
     app.get('/api/timetable', contentAccessMiddleware, (c) =>
         c.json({ items: [] }),
@@ -366,4 +375,253 @@ describe('レビュー指摘の回帰', () => {
             expect(res.status).toBe(401);
         },
     );
+});
+
+describe('ルートごとの認証と移行中の書き込み', () => {
+    it.each(['GET', 'HEAD'])(
+        '新しいコンテンツルートの%sも古いauth cookieで妨げない',
+        async (method) => {
+            const access = await sign(
+                { event_id: target, exp: Math.floor(Date.now() / 1000) + 3600 },
+                env.JWT_SECRET,
+            );
+            const findById = jest.fn<IUserRepository['findById']>();
+            const res = await app(repository({ findById })).request(
+                '/api/future-content',
+                {
+                    method,
+                    headers: {
+                        Cookie: `auth_token=invalid; access_token=${access}`,
+                        'x-event-id': target,
+                    },
+                },
+                env,
+            );
+            expect(res.status).toBe(200);
+            expect(findById).not.toHaveBeenCalled();
+        },
+    );
+    it('公開ルートでは壊れたauth cookieでもDBを読まない', async () => {
+        const findById = jest.fn<IUserRepository['findById']>();
+        const res = await app(repository({ findById })).request(
+            '/api/departments',
+            { headers: { Cookie: 'auth_token=invalid' } },
+            env,
+        );
+        expect(res.status).toBe(200);
+        expect(findById).not.toHaveBeenCalled();
+    });
+    it.each(['/api/users', '/api/departments', '/api/rooms'])(
+        '移行中の%sへの書き込みを拒否する',
+        async (path) => {
+            const res = await app(repository(), true).request(
+                path,
+                {
+                    method: 'POST',
+                    headers: {
+                        Cookie: await cookie(),
+                        'x-event-id': target,
+                        'Content-Type': 'application/json',
+                    },
+                    body: '{}',
+                },
+                env,
+            );
+            expect(res.status).toBe(503);
+            expect(res.headers.get('Retry-After')).toBe('30');
+        },
+    );
+    it('移行中もユーザー一覧と会期閲覧は利用できる', async () => {
+        const headers = { Cookie: await cookie(), 'x-event-id': target };
+        expect(
+            (
+                await app(repository(), true).request(
+                    '/api/users',
+                    { headers },
+                    env,
+                )
+            ).status,
+        ).toBe(200);
+        expect(
+            (
+                await app(repository(), true).request(
+                    '/api/timetable',
+                    { headers },
+                    env,
+                )
+            ).status,
+        ).toBe(200);
+    });
+});
+
+it('認証リポジトリの構築失敗もJSONの503にする', async () => {
+    const application = new Hono<{ Bindings: Env }>();
+    application.use(
+        '/api/*',
+        createSessionValidation(() => repository(), async () => {
+            throw new Error('configuration');
+        }),
+    );
+    application.route(
+        '/api',
+        createAuthRoutes(() => repository()),
+    );
+    const res = await application.request(
+        '/api/auth/me',
+        { headers: { Cookie: await cookie() } },
+        env,
+    );
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({
+        error: '認証情報の確認に失敗しました',
+    });
+});
+
+describe('削除済みユーザーの復元', () => {
+    it.each(['admin', 'user'])(
+        '削除済み一覧は管理者のみ閲覧できる (%s)',
+        async (role) => {
+            const findAll = jest
+                .fn<IUserRepository['findAll']>()
+                .mockResolvedValue([{ ...admin, deletedAt: new Date() }]);
+            const repo = repository({
+                findAll,
+                findById: async () => ({
+                    ...admin,
+                    role,
+                    departmentId: department.id,
+                }),
+            });
+            const res = await app(repo).request(
+                '/api/users/deleted',
+                { headers: { Cookie: await cookie(role) } },
+                env,
+            );
+            expect(res.status).toBe(role === 'admin' ? 200 : 403);
+            if (role === 'admin') {
+                expect(findAll).toHaveBeenCalledWith(true);
+                expect(
+                    ((await res.json()) as { users: object[] }).users[0],
+                ).not.toHaveProperty('password');
+            } else expect(findAll).not.toHaveBeenCalled();
+        },
+    );
+    it.each([
+        ['admin', false, 200],
+        ['user', false, 403],
+        ['admin', true, 503],
+    ] as const)(
+        '復元の権限と移行中の制限 %s/%s',
+        async (role, pending, status) => {
+            const restore = jest
+                .fn<IUserRepository['restore']>()
+                .mockResolvedValue({
+                    ...admin,
+                    id: target,
+                    role: 'user',
+                    departmentId: department.id,
+                    sessionVersion: 1,
+                });
+            const repo = repository({
+                restore,
+                findById: async (lookup) =>
+                    lookup === id
+                        ? { ...admin, role, departmentId: department.id }
+                        : {
+                              ...admin,
+                              id: target,
+                              role: 'user',
+                              deletedAt: new Date(),
+                          },
+            });
+            const res = await app(repo, pending).request(
+                `/api/users/${target}/restore`,
+                {
+                    method: 'POST',
+                    headers: {
+                        Cookie: await cookie(role),
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({ departmentId: department.id }),
+                },
+                env,
+            );
+            expect(res.status).toBe(status);
+            if (status === 200)
+                expect(restore).toHaveBeenCalledWith(target, department.id, 0);
+            else expect(restore).not.toHaveBeenCalled();
+        },
+    );
+    it('復元後の再ログインだけを許可しメールアドレス再登録は拒否する', async () => {
+        const { hash } = await import('bcryptjs');
+        const restored = {
+            ...admin,
+            id: target,
+            sessionVersion: 1,
+            password: await hash('password123', 1),
+        };
+        const repo = repository({
+            findById: async () => restored,
+            findByEmail: async () => restored,
+        });
+        const api = app(repo);
+        const oldToken = await sign(
+            {
+                id: target,
+                role: 'admin',
+                exp: Math.floor(Date.now() / 1000) + 3600,
+            },
+            env.JWT_SECRET,
+        );
+        expect(
+            (
+                await api.request(
+                    '/api/users',
+                    { headers: { Cookie: `auth_token=${oldToken}` } },
+                    env,
+                )
+            ).status,
+        ).toBe(401);
+        const login = await api.request(
+            '/api/auth/login',
+            {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    email: restored.email,
+                    password: 'password123',
+                }),
+            },
+            env,
+        );
+        expect(login.status).toBe(200);
+        const token = login.headers.get('set-cookie')!.split(';')[0];
+        expect(
+            (
+                await api.request(
+                    '/api/users',
+                    { headers: { Cookie: token } },
+                    env,
+                )
+            ).status,
+        ).toBe(200);
+        const deletedRepo = repository({
+            findByEmail: async () => ({ ...restored, deletedAt: new Date() }),
+        });
+        const registration = await app(deletedRepo).request(
+            '/api/users',
+            {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    name: 'スタッフ',
+                    email: restored.email,
+                    password: 'password123',
+                    departmentId: department.id,
+                }),
+            },
+            env,
+        );
+        expect(registration.status).toBe(400);
+    });
 });

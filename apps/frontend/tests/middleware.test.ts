@@ -279,7 +279,114 @@ describe('現在のアカウント状態による保護', () => {
         const res = await middleware(
             createRequest('/dashboard', { auth_token: 'old.admin.token' }),
         );
-        expect(res.headers.get('location')).toContain('/login');
+        expect(res.status).toBe(503);
+        expect(res.headers.get('location')).toBeNull();
+        expect(await res.text()).toContain('もう一度試す');
+    });
+});
+
+describe('認証の一時障害と会期閲覧', () => {
+    it.each(['/', '/rooms', '/timetable'])(
+        '%sで所属未設定なら会期コードの入力へ誘導する',
+        async (path) => {
+            mockVerify.mockResolvedValue(adminPayload);
+            mockBackendFetch.mockResolvedValue(
+                new Response('{}', { status: 403 }),
+            );
+            const response = await middleware(
+                createRequest(path, { auth_token: 'old.token' }),
+            );
+            expect(response.status).toBe(307);
+            expect(response.headers.get('location')).toContain('/access');
+        },
+    );
+    it.each([403, 503])(
+        '/departmentsは認証エラー%sを専用の案内で表示する',
+        async (status) => {
+            mockVerify.mockResolvedValue(adminPayload);
+            mockBackendFetch.mockResolvedValue(new Response('{}', { status }));
+            const response = await middleware(
+                createRequest('/departments', { auth_token: 'old.token' }),
+            );
+            expect(response.status).toBe(status);
+            expect(await response.text()).toContain(
+                status === 403 ? '管理者に' : '再試行',
+            );
+        },
+    );
+    it('/departmentsは一般ユーザーを管理画面へ通さない', async () => {
+        mockVerify.mockResolvedValue({ ...adminPayload, role: 'user' });
+        mockBackendFetch.mockResolvedValue(
+            new Response(JSON.stringify({ ...adminPayload, role: 'user' })),
+        );
+        const response = await middleware(
+            createRequest('/departments', { auth_token: 'user.token' }),
+        );
+        expect(response.status).toBe(307);
+        expect(response.headers.get('location')).toContain('/login');
+    });
+    it.each(['/dashboard', '/admin/access-codes', '/rooms'])(
+        '%sで503ならログイン画面へ転送せず再試行を案内する',
+        async (path) => {
+            mockVerify.mockResolvedValue(adminPayload);
+            mockBackendFetch.mockResolvedValue(
+                new Response('{}', { status: 503 }),
+            );
+            const response = await middleware(
+                createRequest(path, { auth_token: 'admin.token' }),
+            );
+            expect(response.status).toBe(503);
+            expect(response.headers.get('location')).toBeNull();
+            expect(response.headers.get('Retry-After')).toBe('30');
+            expect(response.headers.get('Cache-Control')).toBe('no-store');
+            expect(await response.text()).toContain('再試行');
+        },
+    );
+    it('403は所属確認の案内を表示し未認証と混同しない', async () => {
+        mockVerify.mockResolvedValue(adminPayload);
+        mockBackendFetch.mockResolvedValue(new Response('{}', { status: 403 }));
+        const response = await middleware(
+            createRequest('/dashboard', { auth_token: 'admin.token' }),
+        );
+        expect(response.status).toBe(403);
+        expect(response.headers.get('location')).toBeNull();
+        expect(await response.text()).toContain('管理者に');
+    });
+    it('有効な会期トークンで閲覧できる場合は認証DBを照会しない', async () => {
+        mockVerify.mockImplementation(async (token) =>
+            token === 'access.token' ? accessPayload : adminPayload,
+        );
+        mockBackendFetch.mockRejectedValue(new Error('offline'));
+        const response = await middleware(
+            createRequest('/rooms', {
+                auth_token: 'admin.token',
+                access_token: 'access.token',
+            }),
+        );
+        expect(response.status).toBe(200);
+        expect(response.headers.get('location')).toBeNull();
+        expect(mockBackendFetch).not.toHaveBeenCalled();
+    });
+});
+
+describe('公開画面のアカウント確認は入力経路を阻害しない', () => {
+    it.each(
+        ['/login', '/access'].flatMap((path) =>
+            [403, 503, 'offline'].map((status) => ({ path, status })),
+        ),
+    )('$path / $status でも入力画面を表示する', async ({ path, status }) => {
+        mockVerify.mockResolvedValue(adminPayload);
+        if (status === 'offline')
+            mockBackendFetch.mockRejectedValue(new Error('offline'));
+        else
+            mockBackendFetch.mockResolvedValue(
+                new Response('{}', { status: Number(status) }),
+            );
+        const response = await middleware(
+            createRequest(path, { auth_token: 'old.token' }),
+        );
+        expect(response.status).toBe(200);
+        expect(response.headers.get('location')).toBeNull();
     });
 });
 

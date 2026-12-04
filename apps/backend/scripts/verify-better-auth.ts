@@ -18,6 +18,8 @@ import { BetterAuthRepository } from '../src/infrastructure/repositories/auth/Be
 import { DepartmentRepository } from '../src/infrastructure/repositories/departments/DepartmentRepository';
 import { UserRepository } from '../src/infrastructure/repositories/user/UserRepository';
 import { contentAccessMiddleware } from '../src/presentation/middleware/contentAccessMiddleware';
+import type { AuthVariables } from '../src/presentation/middleware/authMiddleware';
+import type { DatabaseClient } from '../src/presentation/routes/requestDatabase';
 import { createAuthRoutes } from '../src/presentation/routes/authRoutes';
 import { csrfProtection } from '../src/presentation/routes/csrfProtection';
 import { createSessionValidation } from '../src/presentation/routes/sessionValidation';
@@ -45,8 +47,14 @@ const authentication = new BetterAuthRepository(db, {
     secret: env.BETTER_AUTH_SECRET,
     baseURL: env.BETTER_AUTH_URL,
 });
-const app = new Hono<{ Bindings: Env }>();
+const app = new Hono<{ Bindings: Env; Variables: AuthVariables }>();
 app.use('/api/*', csrfProtection);
+app.use('/api/*', async (c, next) => {
+    c.set('databaseClient', () => db as DatabaseClient);
+    c.set('jwtSecret', c.env.JWT_SECRET);
+    c.set('departmentWriteCheck', { execute: async () => ({ success: true }) });
+    await next();
+});
 app.use(
     '/api/*',
     createSessionValidation(
@@ -214,6 +222,12 @@ try {
     await repo.softDelete(userId);
     assert.equal((await request('/api/auth/me', 'GET', active)).status, 401);
     assert.equal((await login('updated-password-123')).status, 401);
+    const deleted = await repo.findById(userId, true);
+    assert.ok(deleted);
+    assert.ok(await repo.restore(userId, departmentId, deleted.sessionVersion));
+    assert.equal((await request('/api/auth/me', 'GET', active)).status, 401);
+    assert.equal((await login('updated-password-123')).status, 200);
+    await repo.softDelete(userId);
     const eventId = randomUUID();
     const access = await sign(
         { event_id: eventId, exp: Math.floor(Date.now() / 1000) + 3600 },

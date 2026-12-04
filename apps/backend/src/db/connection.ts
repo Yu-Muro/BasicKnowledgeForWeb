@@ -30,7 +30,13 @@ export interface R2Bucket {
     delete(key: string): Promise<void>;
 }
 
+export interface PublicAuthRateLimiter {
+    limit(options: { key: string }): Promise<{ success: boolean }>;
+}
+
 export interface Env {
+    PUBLIC_AUTH_RATE_LIMIT_ENABLED?: string;
+    PUBLIC_AUTH_RATE_LIMITER?: PublicAuthRateLimiter;
     HYPERDRIVE: Hyperdrive;
     JWT_SECRET: string;
     BETTER_AUTH_SECRET: string;
@@ -44,6 +50,8 @@ export function createDatabaseClient(env: Env) {
     return drizzle({
         connection: {
             connectionString: env.HYPERDRIVE.connectionString,
+            max: 5,
+            connectionTimeoutMillis: 5_000,
         },
     });
 }

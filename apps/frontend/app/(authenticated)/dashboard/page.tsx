@@ -2,6 +2,7 @@ import { fetchFromBackend } from '@frontend/app/lib/backendFetch';
 import { resolveAuth } from '@frontend/app/lib/serverAuth';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
+import DeletedUserPanel, { type DeletedUser } from './DeletedUserPanel';
 import PasswordChangeForm from './PasswordChangeForm';
 import UserRolePanel from './UserRolePanel';
 
@@ -34,6 +35,26 @@ async function fetchUsers(authToken: string): Promise<UserEntry[]> {
         }));
     } catch {
         return [];
+    }
+}
+
+async function fetchDeletedUsers(
+    authToken: string,
+): Promise<{ users: DeletedUser[]; error?: string }> {
+    try {
+        const res = await fetchFromBackend('/api/users/deleted', {
+            headers: { Cookie: `auth_token=${authToken}` },
+            cache: 'no-store',
+        });
+        if (!res.ok) throw new Error('fetch');
+        const body = (await res.json()) as { users?: DeletedUser[] };
+        if (!Array.isArray(body.users)) throw new Error('body');
+        return { users: body.users };
+    } catch {
+        return {
+            users: [],
+            error: '削除済みユーザー一覧を取得できませんでした',
+        };
     }
 }
 
@@ -82,8 +103,13 @@ export default async function DashboardPage({
     }
 
     const isAdmin = role === 'admin';
-    const users = isAdmin ? await fetchUsers(authToken!) : [];
-    const departments = await fetchDepartments();
+    const [users, departments, deletedUsers] = await Promise.all([
+        isAdmin ? fetchUsers(authToken!) : Promise.resolve([]),
+        fetchDepartments(),
+        isAdmin
+            ? fetchDeletedUsers(authToken!)
+            : Promise.resolve({ users: [] }),
+    ]);
 
     return (
         <div className='space-y-8'>
@@ -124,7 +150,11 @@ export default async function DashboardPage({
                                     (department) =>
                                         department.id === me.departmentId,
                                 )?.name ??
-                                    (isAdmin ? '所属任意' : '所属未設定')}
+                                    (me.departmentId
+                                        ? '不明な部署'
+                                        : isAdmin
+                                          ? '所属任意'
+                                          : '所属未設定')}
                             </dd>
                         </div>
                         <div className='flex flex-col gap-1 sm:flex-row sm:gap-4'>
@@ -148,6 +178,16 @@ export default async function DashboardPage({
                     initialUsers={users}
                     departments={departments}
                     currentUserId={me.id}
+                />
+            )}
+
+            {isAdmin && (
+                <DeletedUserPanel
+                    initialUsers={deletedUsers.users}
+                    departments={departments}
+                    loadError={
+                        'error' in deletedUsers ? deletedUsers.error : undefined
+                    }
                 />
             )}
 

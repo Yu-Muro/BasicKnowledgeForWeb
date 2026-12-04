@@ -1,3 +1,4 @@
+import { testAuthenticationContext } from './authenticationContext';
 import type { Env } from '@backend/src/db/connection';
 import type { IAccessCodeRepository } from '@backend/src/infrastructure/repositories/access-code/IAccessCodeRepository';
 import type { IDepartmentRepository } from '@backend/src/infrastructure/repositories/departments/IDepartmentRepository';
@@ -26,6 +27,7 @@ import { departmentRepository } from './departmentRepository';
 
 export function createTestAppWithHealth(healthRepository: IHealthRepository) {
     const app = new Hono<{ Bindings: Env }>();
+    app.use('/api/*', testAuthenticationContext);
     app.use('*', testSessionMiddleware);
     app.route(
         '/api',
@@ -36,6 +38,7 @@ export function createTestAppWithHealth(healthRepository: IHealthRepository) {
 
 export function createTestAppWithUsers(userRepository: IUserRepository) {
     const app = new Hono<{ Bindings: Env }>();
+    app.use('/api/*', testAuthenticationContext);
     app.use('*', testSessionMiddleware);
     app.route(
         '/api',
@@ -49,6 +52,7 @@ export function createTestAppWithUsers(userRepository: IUserRepository) {
 
 export function createTestAppWithAuth(userRepository: IUserRepository) {
     const app = new Hono<{ Bindings: Env }>();
+    app.use('/api/*', testAuthenticationContext);
     app.use('*', testSessionMiddleware);
     app.route(
         '/api',
@@ -64,6 +68,7 @@ export function createTestAppWithAccessCodes(
     accessCodeRepository: IAccessCodeRepository,
 ) {
     const app = new Hono<{ Bindings: Env }>();
+    app.use('/api/*', testAuthenticationContext);
     app.use('*', testSessionMiddleware);
     app.route(
         '/api',
@@ -76,6 +81,7 @@ export function createTestAppWithTimetable(
     timetableRepository: ITimetableRepository,
 ) {
     const app = new Hono<{ Bindings: Env; Variables: ContentEditVariables }>();
+    app.use('/api/*', testAuthenticationContext);
     app.use('*', testSessionMiddleware);
     app.route(
         '/api',
@@ -86,6 +92,7 @@ export function createTestAppWithTimetable(
 
 export function createTestAppWithRooms(roomRepository: IRoomRepository) {
     const app = new Hono<{ Bindings: Env; Variables: ContentEditVariables }>();
+    app.use('/api/*', testAuthenticationContext);
     app.use('*', testSessionMiddleware);
     app.route(
         '/api',
@@ -98,6 +105,7 @@ export function createTestAppWithPrograms(
     programRepository: IProgramRepository,
 ) {
     const app = new Hono<{ Bindings: Env; Variables: ContentEditVariables }>();
+    app.use('/api/*', testAuthenticationContext);
     app.use('*', testSessionMiddleware);
     app.route(
         '/api',
@@ -110,6 +118,7 @@ export function createTestAppWithShopItems(
     shopItemRepository: IShopItemRepository,
 ) {
     const app = new Hono<{ Bindings: Env; Variables: ContentEditVariables }>();
+    app.use('/api/*', testAuthenticationContext);
     app.use('*', testSessionMiddleware);
     app.route(
         '/api',
@@ -122,6 +131,7 @@ export function createTestAppWithOtherItems(
     otherItemRepository: IOtherItemRepository,
 ) {
     const app = new Hono<{ Bindings: Env; Variables: ContentEditVariables }>();
+    app.use('/api/*', testAuthenticationContext);
     app.use('*', testSessionMiddleware);
     app.route(
         '/api',
@@ -134,6 +144,7 @@ export function createTestAppWithDepartments(
     departmentRepository: IDepartmentRepository,
 ) {
     const app = new Hono<{ Bindings: Env; Variables: ContentEditVariables }>();
+    app.use('/api/*', testAuthenticationContext);
     app.use('*', testSessionMiddleware);
     app.route(
         '/api',
@@ -152,6 +163,7 @@ type SearchRepositories = {
 
 export function createTestAppWithSearch(repositories: SearchRepositories) {
     const app = new Hono<{ Bindings: Env }>();
+    app.use('/api/*', testAuthenticationContext);
     app.use('*', testSessionMiddleware);
     app.route(
         '/api',

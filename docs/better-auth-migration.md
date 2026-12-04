@@ -44,6 +44,8 @@ dev/prodのデプロイワークフローに `hyperdrive update ... --caching-di
 
 このPRの実装・検証ではクラウドへのデプロイ、実環境のDB移行、Hyperdrive設定変更を行っていない。
 
+デプロイ前にsecretの32文字以上の設定と認証migrationの適用を検査する。部署移行が未完了で認証テーブルまで到達できなければ、新しいBackendのデプロイ前に停止する。認証migrationは部署移行後の順序に配置し、削除時は同じトランザクションで全DBセッションを削除する。復元しても削除前のCookieは使えない。
+
 ## 検証
 
 通常のBackend/Frontendの型検査・lint・Jestに加え、専用CockroachDBへ全migrationを適用し、実際のBetter Authで検証する。

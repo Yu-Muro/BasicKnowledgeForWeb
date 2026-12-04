@@ -2,7 +2,7 @@ import type { Env } from '@backend/src/db/connection';
 import { getCookie } from 'hono/cookie';
 import { createMiddleware } from 'hono/factory';
 import { verify } from 'hono/jwt';
-import type { AuthVariables } from './authMiddleware';
+import { type AuthVariables, authMiddleware } from './authMiddleware';
 
 /**
  * コンテンツ閲覧用ミドルウェア。
@@ -17,46 +17,22 @@ export const contentAccessMiddleware = createMiddleware<{
     Bindings: Env;
     Variables: AuthVariables;
 }>(async (c, next) => {
-    const xEventId = c.req.header('x-event-id');
-    const accessToken = getCookie(c, 'access_token');
-    const authToken = getCookie(c, 'auth_token');
-
-    // access_token 認証: JWT が有効かつ event_id が x-event-id と一致すること
-    if (accessToken) {
+    const token = getCookie(c, 'access_token');
+    const eventId = c.req.header('x-event-id');
+    if (token && eventId) {
         try {
-            const payload = await verify(
-                accessToken,
-                c.env.JWT_SECRET,
-                'HS256',
-            );
-            if (payload.event_id === xEventId) {
-                await next();
-                return;
-            }
-            console.log('[contentAccess] access_token event_id mismatch', {
-                path: c.req.path,
-                tokenEventId: payload.event_id,
-                headerEventId: xEventId,
-            });
-        } catch (err) {
-            console.log('[contentAccess] access_token verification failed', {
-                path: c.req.path,
-                error: err instanceof Error ? err.message : String(err),
-            });
+            const payload = await verify(token, c.get('jwtSecret'), 'HS256');
+            if (payload.event_id === eventId) return next();
+        } catch {
+            /* Try the account session. */
         }
     }
 
-    // Account sessions are resolved from Better Auth and the current user row.
-    if (['admin', 'user'].includes(c.get('user')?.role ?? '')) {
+    return authMiddleware(c, async () => {
+        if (!['admin', 'user'].includes(c.get('user').role)) {
+            c.res = c.json({ error: 'Unauthorized' }, 401);
+            return;
+        }
         await next();
-        return;
-    }
-
-    if (!accessToken && !authToken) {
-        console.log('[contentAccess] Unauthorized: no tokens present', {
-            path: c.req.path,
-        });
-    }
-
-    return c.json({ error: 'Unauthorized' }, 401);
+    });
 });

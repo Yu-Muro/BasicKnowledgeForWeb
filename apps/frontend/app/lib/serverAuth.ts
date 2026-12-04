@@ -1,5 +1,6 @@
 import { cookies } from 'next/headers';
-import { fetchFromBackend } from './backendFetch';
+import { cache } from 'react';
+import { AuthLookupError, fetchCurrentUser } from './authLookup';
 
 export type AuthPayload = {
     id: string;
@@ -49,9 +50,7 @@ export type ResolvedAuth = {
     user?: AuthPayload | null;
 };
 
-export async function resolveAuth(
-    searchParamEventId?: string,
-): Promise<ResolvedAuth> {
+const resolveSession = cache(async () => {
     const cookieStore = await cookies();
     const rawAuthToken = cookieStore.get('auth_token')?.value ?? null;
     const rawAccessToken = cookieStore.get('access_token')?.value ?? null;
@@ -64,28 +63,43 @@ export async function resolveAuth(
         accessPayload && !isTokenExpired(accessPayload) ? accessPayload : null;
 
     let currentUser: AuthPayload | null = null;
+    let authError: AuthLookupError | null = null;
     if (rawAuthToken) {
         try {
-            const res = await fetchFromBackend('/api/auth/me', {
-                headers: { Cookie: `auth_token=${rawAuthToken}` },
-                cache: 'no-store',
-            });
-            if (res.ok) currentUser = (await res.json()) as AuthPayload;
-        } catch {
-            currentUser = null;
+            currentUser = await fetchCurrentUser(rawAuthToken);
+        } catch (error) {
+            authError =
+                error instanceof AuthLookupError
+                    ? error
+                    : new AuthLookupError();
         }
     }
     const authToken = currentUser ? rawAuthToken : null;
     const accessToken = validAccessPayload ? rawAccessToken : null;
 
     const role = currentUser?.role ?? 'viewer';
-    const isPrivileged = ['admin', 'user'].includes(role);
+    return {
+        authToken,
+        accessToken,
+        role,
+        user: currentUser,
+        accessPayload: validAccessPayload,
+        authError,
+    };
+});
 
-    const eventId = isPrivileged
+export async function resolveAuth(
+    searchParamEventId?: string,
+    options: { allowAccessFallback?: boolean } = {},
+): Promise<ResolvedAuth> {
+    const { authToken, accessToken, role, user, accessPayload, authError } =
+        await resolveSession();
+    if (authError && !(options.allowAccessFallback && accessToken))
+        throw authError;
+    const eventId = ['admin', 'user'].includes(role)
         ? (searchParamEventId ?? null)
-        : (validAccessPayload?.event_id ?? null);
-
-    return { eventId, authToken, accessToken, role, user: currentUser };
+        : (accessPayload?.event_id ?? null);
+    return { eventId, authToken, accessToken, role, user };
 }
 
 export function buildContentFetchHeaders(

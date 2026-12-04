@@ -52,6 +52,11 @@ export async function getAccessCode(
     useCase: IGetAccessCodeUseCase,
 ) {
     const id = c.req.param('id') ?? '';
+    if (
+        !['admin', 'user'].includes(c.get('user')?.role ?? '') &&
+        id.toLowerCase() !== c.req.header('x-event-id')?.toLowerCase()
+    )
+        return c.json({ error: 'Forbidden' }, 403);
     const result = await useCase.execute(id);
     if (!result.success) {
         return c.json({ error: result.error }, 404);

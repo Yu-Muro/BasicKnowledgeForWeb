@@ -1,7 +1,15 @@
 import 'dotenv/config';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { cp, mkdtemp, readdir, rm } from 'node:fs/promises';
+import {
+    cp,
+    mkdir,
+    mkdtemp,
+    readdir,
+    readFile,
+    rm,
+    writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
@@ -9,10 +17,14 @@ import { drizzle } from 'drizzle-orm/cockroach';
 import { migrate } from 'drizzle-orm/cockroach/migrator';
 import { Client } from 'pg';
 
+import { MigrationStateRepository } from '../src/infrastructure/repositories/migration/MigrationStateRepository';
+import { UserRepository } from '../src/infrastructure/repositories/user/UserRepository';
+
 const exec = promisify(execFile);
 if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL が必要です');
 const base = process.env.DATABASE_URL;
 const source = resolve('drizzle');
+const futureFixture = await mkdtemp(join(tmpdir(), 'department-future-test-'));
 const oldMigrations = await mkdtemp(
     join(tmpdir(), 'department-migration-test-'),
 );
@@ -68,10 +80,21 @@ try {
         `INSERT INTO timetable_item_departments(event_id,timetable_item_id,department_id) VALUES ($1,$2,$3),($1,$2,$4)`,
         [e2, t1, d2, d3],
     );
+    // Simulate a crash after DDL statements committed, before the migration journal.
+    const expansion = await readFile(
+        join(source, '20261005225511_expand_departments', 'migration.sql'),
+        'utf8',
+    );
+    for (const statement of expansion.split('--> statement-breakpoint'))
+        if (statement.trim()) await client.query(statement);
     await exec(process.execPath, ['scripts/migrate-expand.ts'], {
         cwd: process.cwd(),
         env: { ...process.env, DATABASE_URL: temporaryUrl.toString() },
     });
+    const type = await client.query(
+        "SELECT udt_name FROM information_schema.columns WHERE table_schema='public' AND table_name='users' AND column_name='session_version'",
+    );
+    assert.equal(type.rows[0].udt_name, 'int4');
     // Deployment failure leaves the old event-scoped queries and references usable.
     assert.equal(
         (
@@ -114,7 +137,18 @@ try {
         ).rows.length,
         2,
     );
+    const state = new MigrationStateRepository(db);
+    assert.equal(await state.isDepartmentMigrationPending(), true);
+    // Simulate an interrupted contract, including a leftover map and committed DDL.
+    const contract = await readFile(
+        join(source, '20261005225512_magical_ravenous', 'migration.sql'),
+        'utf8',
+    );
+    const statements = contract.split('--> statement-breakpoint');
+    for (const statement of statements.slice(0, -1))
+        if (statement.trim()) await client.query(statement);
     await migrate(db, { migrationsFolder: source });
+    assert.equal(await state.isDepartmentMigrationPending(), false);
     assert.equal(
         (await client.query("SELECT * FROM departments WHERE name='企画部'"))
             .rows.length,
@@ -165,6 +199,93 @@ try {
         cwd: process.cwd(),
         env: { ...process.env, DATABASE_URL: temporaryUrl.toString() },
     });
+    // Applied contracts must not prevent expansions in a later release.
+    const futureSource = join(futureFixture, 'drizzle');
+    await cp(source, futureSource, { recursive: true });
+    const futureMigration = join(
+        futureSource,
+        '20990101000000_verify_future_expansion',
+    );
+    await mkdir(futureMigration);
+    await writeFile(
+        join(futureMigration, 'migration.sql'),
+        'CREATE TABLE IF NOT EXISTS future_expansion_probe (id int4 PRIMARY KEY);',
+    );
+    const runFutureExpansion = () =>
+        exec(process.execPath, [resolve('scripts/migrate-expand.ts')], {
+            cwd: futureFixture,
+            env: { ...process.env, DATABASE_URL: temporaryUrl.toString() },
+        });
+    await runFutureExpansion();
+    assert.equal(
+        (
+            await client.query(
+                "SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name='future_expansion_probe') AS present",
+            )
+        ).rows[0].present,
+        true,
+    );
+    // A legacy journal without name is also recognized and upgraded by Drizzle.
+    await client.query(
+        'ALTER TABLE drizzle.__drizzle_migrations DROP COLUMN name',
+    );
+    await client.query(
+        'ALTER TABLE drizzle.__drizzle_migrations DROP COLUMN applied_at',
+    );
+    await runFutureExpansion();
+    assert.equal(
+        (
+            await client.query(
+                "SELECT COUNT(*)::int4 AS count FROM drizzle.__drizzle_migrations WHERE name='20990101000000_verify_future_expansion'",
+            )
+        ).rows[0].count,
+        1,
+    );
+    const created = await client.query(
+        "INSERT INTO departments(name) VALUES ('削除確認') RETURNING id",
+    );
+    const orphanDepartment = created.rows[0].id;
+    const orphanUser = await client.query(
+        "INSERT INTO users(name,email,password,department_id) VALUES ('削除確認','delete@test.com','hash',$1) RETURNING id",
+        [orphanDepartment],
+    );
+    assert.equal(
+        await new UserRepository(db).softDelete(orphanUser.rows[0].id),
+        true,
+    );
+    await client.query('DELETE FROM departments WHERE id=$1', [
+        orphanDepartment,
+    ]);
+    const restored = await new UserRepository(db).restore(
+        orphanUser.rows[0].id,
+        d1,
+        0,
+    );
+    assert.equal(restored?.sessionVersion, 1);
+    assert.equal(restored?.departmentId, d1);
+    assert.equal(restored?.deletedAt, null);
+    assert.equal(restored?.email, 'delete@test.com');
+    assert.equal(
+        await new UserRepository(db).restore(orphanUser.rows[0].id, d1, 0),
+        null,
+    );
+    // A delayed restore must not undo a later deletion or bypass the current role.
+    await new UserRepository(db).softDelete(orphanUser.rows[0].id);
+    assert.equal(
+        await new UserRepository(db).restore(orphanUser.rows[0].id, null, 0),
+        null,
+    );
+    assert.notEqual(
+        (await new UserRepository(db).findById(orphanUser.rows[0].id, true))
+            ?.deletedAt,
+        null,
+    );
+    await assert.rejects(
+        client.query(
+            "INSERT INTO users(name,email,password) VALUES ('再登録','delete@test.com','hash')",
+        ),
+        /duplicate/,
+    );
     console.log(
         'PASS: 互換拡張、旧版・新版の読み書き、段階適用、 既存データ移行、重複タグ統合、部屋参照保持、ユーザー所属、再適用',
     );
@@ -173,4 +294,5 @@ try {
     await root.query(`DROP DATABASE ${dbName} CASCADE`);
     await root.end();
     await rm(oldMigrations, { recursive: true, force: true });
+    await rm(futureFixture, { recursive: true, force: true });
 }
