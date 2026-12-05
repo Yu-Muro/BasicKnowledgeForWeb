@@ -27,7 +27,7 @@ export function createTimetableRoutes(
     ) => new TimetableRepository(database()),
 ) {
     const app = new Hono<{ Bindings: Env; Variables: ContentEditVariables }>();
-    const ADMIN_ROLES = ['admin'];
+    const EDITOR_ROLES = ['admin', 'user'];
 
     app.get('/timetable', contentAccessMiddleware, async (c) => {
         const repository = repositoryFactory(c.env, c.get('databaseClient'));
@@ -39,7 +39,7 @@ export function createTimetableRoutes(
         '/timetable',
         authMiddleware,
         contentEditMiddleware,
-        roleGuard(ADMIN_ROLES),
+        roleGuard(EDITOR_ROLES),
         departmentWriteMiddleware,
         async (c) => {
             const repository = repositoryFactory(
@@ -55,7 +55,7 @@ export function createTimetableRoutes(
         '/timetable/:id',
         authMiddleware,
         contentEditMiddleware,
-        roleGuard(ADMIN_ROLES),
+        roleGuard(EDITOR_ROLES),
         departmentWriteMiddleware,
         async (c) => {
             const repository = repositoryFactory(
@@ -71,7 +71,7 @@ export function createTimetableRoutes(
         '/timetable/:id',
         authMiddleware,
         contentEditMiddleware,
-        roleGuard(ADMIN_ROLES),
+        roleGuard(EDITOR_ROLES),
         departmentWriteMiddleware,
         async (c) => {
             const repository = repositoryFactory(

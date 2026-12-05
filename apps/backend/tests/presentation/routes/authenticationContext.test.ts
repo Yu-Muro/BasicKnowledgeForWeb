@@ -5,6 +5,8 @@ import type {
     RepositoryFactory,
 } from '@backend/src/presentation/routes/requestDatabase';
 import { createUserRoutes } from '@backend/src/presentation/routes/userRoutes';
+import { createSessionValidation } from '@backend/src/presentation/routes/sessionValidation';
+import { testAuthentication } from '../../helpers/authentication';
 import { describe, expect, it, jest } from '@jest/globals';
 import { Hono } from 'hono';
 import { sign } from 'hono/jwt';
@@ -123,6 +125,7 @@ describe('リクエスト単位のDB共有', () => {
                 databaseFactory,
             ),
         );
+        api.use('/api/*', createSessionValidation(users, async (env) => testAuthentication(env)));
         api.route(
             '/api',
             createUserRoutes(users, (_env, database) => {

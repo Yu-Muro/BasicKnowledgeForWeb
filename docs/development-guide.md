@@ -444,10 +444,10 @@ JWT ベース認証を採用しており、トークンは 2 種類あります�
 | トークン | Cookie 名 | 発行エンドポイント | Payload | スコープ |
 |---|---|---|---|---|
 | Access token | `access_token` | `POST /api/access-codes/verify` | `{ event_id, exp }` | イベント単位 |
-| Auth token | `auth_token` | `POST /api/auth/login` | `{ id, name, email, role, exp }` | ユーザー単位 |
+| Auth session | `auth_token` | `POST /api/auth/login` | Better Authの署名付きDBセッション | ユーザー単位 |
 
 - JWT secret は Cloudflare Workers secret（`JWT_SECRET`）で管理し、`wrangler.jsonc` には置かない
-- トークン検証は `hono/jwt`（`verify(token, secret, 'HS256')`）を使用
+- 会期JWTは `hono/jwt`（`verify(token, secret, 'HS256')`）で検証する。ユーザー認証はBetter AuthでDBセッションを検証し、現在のユーザー状態を確認する。
 - 認証ロジックは `src/presentation/middleware/` に集約
 
 ### コンテンツアクセスミドルウェア
@@ -457,9 +457,9 @@ JWT ベース認証を採用しており、トークンは 2 種類あります�
 以下のいずれかを満たすリクエストのみ通過させる:
 
 1. **access_token 認証**: `access_token` Cookie の JWT が有効、かつ `payload.event_id === x-event-id` ヘッダーの値
-2. **auth_token 認証**: JWTの署名・期限が有効で、DB上の現在のユーザーがadmin。削除状態・部署・セッション世代も確認する。
+2. **auth_token 認証**: Better AuthのDBセッションが有効で、現在のユーザーが管理者または部署スタッフ。削除状態と所属部署も確認する。
 
-`role=user` の `auth_token` はコンテンツ API を通過できない。一般ユーザーは `access_token` が必要。
+部署スタッフ（`role=user`）は全会期のコンテンツを閲覧・編集できる。アカウントを持たない閲覧者は `access_token` が必要。
 どちらも満たさない場合は `401 Unauthorized` を返す。
 
 Feature テストでは `app.request(path, { headers }, mockEnv)` の第3引数で `{ JWT_SECRET }` を渡す。
@@ -470,16 +470,16 @@ Feature テストでは `app.request(path, { headers }, mockEnv)` の第3引数�
 
 | ロール | 説明 |
 |---|---|
-| `user` | 一般ユーザー（デフォルト） |
+| `user` | 部署スタッフ（デフォルト） |
 | `admin` | 管理者権限 |
 
 コンテンツ GET API では `contentAccessMiddleware` が role チェックを担い、
-`access_token`（event一致）または `auth_token(admin)` のみ通過する。
+`access_token`（会期一致）または管理者・部署スタッフのDBセッションだけを通過させる。
 より細かい RBAC が必要な場合は use case 層に追加する。
 
 ### ユーザーの部署・削除・復元
 
-部署は全会期共通。一般ユーザーの所属は必須で、既存の未所属ユーザーは管理者が指定するまで認証を制限する。部署管理・ユーザー削除・ロール変更・所属変更・復元は管理者専用。削除時に所属を解除し、メールの再利用は禁止する。復元は同じアカウントを使い、セッション世代を進めて古いログイン状態を拒否する。
+部署は全会期共通。部署スタッフの所属は必須で、既存の未所属ユーザーは管理者が指定するまで認証を制限する。部署管理・ユーザー削除・ロール変更・所属変更・復元は管理者専用。削除時は同じトランザクションで所属を解除して全DBセッションを削除し、メールの再利用は禁止する。復元は同じアカウントを使い、古いログイン状態は復活させない。
 
 公開の `/login`・`/access` はアカウント確認の403/503で入力経路を塞がない。会期トークンのないコンテンツ画面では403を `/access` へ誘導し、503は再試行を案内する。管理画面（`/departments`を含む）は403で管理者への確認を案内する。
 
