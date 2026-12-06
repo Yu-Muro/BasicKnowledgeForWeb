@@ -28,7 +28,7 @@ export function createProgramRoutes(
     ) => new ProgramRepository(database()),
 ) {
     const app = new Hono<{ Bindings: Env; Variables: ContentEditVariables }>();
-    const ADMIN_ROLES = ['admin'];
+    const EDITOR_ROLES = ['admin', 'user'];
 
     app.get('/programs', contentAccessMiddleware, async (c) => {
         const repository = repositoryFactory(c.env, c.get('databaseClient'));
@@ -40,7 +40,7 @@ export function createProgramRoutes(
         '/programs',
         authMiddleware,
         contentEditMiddleware,
-        roleGuard(ADMIN_ROLES),
+        roleGuard(EDITOR_ROLES),
         async (c) => {
             const repository = repositoryFactory(
                 c.env,
@@ -58,7 +58,7 @@ export function createProgramRoutes(
         '/programs/:id',
         authMiddleware,
         contentEditMiddleware,
-        roleGuard(ADMIN_ROLES),
+        roleGuard(EDITOR_ROLES),
         async (c) => {
             const repository = repositoryFactory(
                 c.env,
@@ -76,7 +76,7 @@ export function createProgramRoutes(
         '/programs/:id',
         authMiddleware,
         contentEditMiddleware,
-        roleGuard(ADMIN_ROLES),
+        roleGuard(EDITOR_ROLES),
         async (c) => {
             const repository = repositoryFactory(
                 c.env,
@@ -91,7 +91,7 @@ export function createProgramRoutes(
         '/programs/upload',
         authMiddleware,
         contentEditMiddleware,
-        roleGuard(ADMIN_ROLES),
+        roleGuard(EDITOR_ROLES),
         async (c) => {
             const useCase = new UploadProgramImageUseCase(
                 c.env.SHOP_ITEM_ASSET_BUCKET,

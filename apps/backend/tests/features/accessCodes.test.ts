@@ -1,10 +1,10 @@
-import { beforeAll, describe, expect, it, jest } from '@jest/globals';
 import type { Env } from '@backend/src/db/connection';
 import type {
     AccessCode,
     IAccessCodeRepository,
     NewAccessCode,
 } from '@backend/src/infrastructure/repositories/access-code/IAccessCodeRepository';
+import { beforeAll, describe, expect, it, jest } from '@jest/globals';
 import { sign } from 'hono/jwt';
 import { createTestAppWithAccessCodes } from '../helpers/createTestApp';
 
@@ -515,9 +515,13 @@ describe('GET /api/access-codes/:id', () => {
         expect(res.status).toBe(401);
     });
 
-    it('user ロールの auth_token（access_token なし）では 401 が返ること', async () => {
+    it('部署スタッフのセッションでアクセスできること', async () => {
         const app = createTestAppWithAccessCodes(
-            createMockAccessCodeRepository(),
+            createMockAccessCodeRepository({
+                findById: jest
+                    .fn<IAccessCodeRepository['findById']>()
+                    .mockResolvedValue(validAccessCode),
+            }),
         );
 
         const res = await app.request(
@@ -526,7 +530,7 @@ describe('GET /api/access-codes/:id', () => {
             mockEnv,
         );
 
-        expect(res.status).toBe(401);
+        expect(res.status).toBe(200);
     });
 
     it('存在しない ID で 404 が返ること', async () => {
@@ -548,5 +552,63 @@ describe('GET /api/access-codes/:id', () => {
 
         expect(res.status).toBe(404);
         expect(body.error).toBe('アクセスコードが見つかりません');
+    });
+});
+
+describe('部署スタッフの会期選択', () => {
+    it('会期一覧にはアクセスコードを含めない', async () => {
+        const app = createTestAppWithAccessCodes(
+            createMockAccessCodeRepository({
+                findAll: jest
+                    .fn<IAccessCodeRepository['findAll']>()
+                    .mockResolvedValue([validAccessCode]),
+            }),
+        );
+        const res = await app.request(
+            '/api/events',
+            { headers: { Cookie: `auth_token=${userToken}` } },
+            mockEnv,
+        );
+        expect(res.status).toBe(200);
+        expect(await res.json()).toEqual({
+            events: [
+                {
+                    id: validAccessCode.id,
+                    eventName: validAccessCode.eventName,
+                },
+            ],
+        });
+    });
+    it('アクセスコードだけの閲覧者は全会期一覧を取得できない', async () => {
+        const app = createTestAppWithAccessCodes(
+            createMockAccessCodeRepository(),
+        );
+        const res = await app.request(
+            '/api/events',
+            { headers: { Cookie: `access_token=${userAccessToken}` } },
+            mockEnv,
+        );
+        expect(res.status).toBe(401);
+    });
+    it('会期名の取得でもスタッフにはアクセスコードを返さない', async () => {
+        const app = createTestAppWithAccessCodes(
+            createMockAccessCodeRepository({
+                findById: jest
+                    .fn<IAccessCodeRepository['findById']>()
+                    .mockResolvedValue(validAccessCode),
+            }),
+        );
+        const res = await app.request(
+            `/api/access-codes/${validAccessCode.id}`,
+            { headers: { Cookie: `auth_token=${userToken}` } },
+            mockEnv,
+        );
+        expect(res.status).toBe(200);
+        expect(await res.json()).toEqual({
+            code: {
+                id: validAccessCode.id,
+                eventName: validAccessCode.eventName,
+            },
+        });
     });
 });

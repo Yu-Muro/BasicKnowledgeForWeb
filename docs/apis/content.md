@@ -2,7 +2,7 @@
 
 契約の正本は [openapi.yaml](openapi.yaml)の `Timetable` / `Room` / `Program` / `ShopItem` / `Department` / `OtherItem`です。[API案内](README.md)へ戻る。
 
-会期コンテンツの閲覧はaccess_tokenの会期一致、またはauth_token(admin)で許可し、UUIDの `x-event-id`が必要です。編集はauth_token(admin)と会期ヘッダーが必要で、POSTの `event_id`はヘッダーに一致させます。全会期共通の部署一覧は認証・会期指定不要で、部署の変更はadmin専用です。更新は定義された項目を1つ以上指定し、未知の項目だけの本文は拒否します。
+会期コンテンツの閲覧はaccess_tokenの会期一致、または管理者・部署スタッフのDBセッションで許可し、UUIDの `x-event-id`が必要です。編集は管理者・部署スタッフのDBセッションと会期ヘッダーが必要で、POSTの `event_id`はヘッダーに一致させます。スタッフは全会期・全部署のコンテンツを閲覧・編集できます。全会期共通の部署一覧は認証・会期指定不要で、部署の変更はadmin専用です。更新は定義された項目を1つ以上指定し、未知の項目だけの本文は拒否します。
 
 | 分類 | 補足 |
 |---|---|

@@ -26,7 +26,7 @@
 - 主な制約
   - `name`: 1〜255 文字
   - `email`: メール形式
-  - `password`: 8 文字以上
+  - `password`: 8〜128文字
   - `departmentId`: 存在する部署のUUID、必須
 
 ## 利用 API

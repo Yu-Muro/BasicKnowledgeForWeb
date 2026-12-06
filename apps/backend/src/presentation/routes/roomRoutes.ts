@@ -25,7 +25,7 @@ export function createRoomRoutes(
         new RoomRepository(database()),
 ) {
     const app = new Hono<{ Bindings: Env; Variables: ContentEditVariables }>();
-    const ADMIN_ROLES = ['admin'];
+    const EDITOR_ROLES = ['admin', 'user'];
 
     app.get('/rooms', contentAccessMiddleware, async (c) => {
         const repository = repositoryFactory(c.env, c.get('databaseClient'));
@@ -37,7 +37,7 @@ export function createRoomRoutes(
         '/rooms',
         authMiddleware,
         contentEditMiddleware,
-        roleGuard(ADMIN_ROLES),
+        roleGuard(EDITOR_ROLES),
         departmentWriteMiddleware,
         async (c) => {
             const repository = repositoryFactory(
@@ -53,7 +53,7 @@ export function createRoomRoutes(
         '/rooms/:id',
         authMiddleware,
         contentEditMiddleware,
-        roleGuard(ADMIN_ROLES),
+        roleGuard(EDITOR_ROLES),
         departmentWriteMiddleware,
         async (c) => {
             const repository = repositoryFactory(
@@ -69,7 +69,7 @@ export function createRoomRoutes(
         '/rooms/:id',
         authMiddleware,
         contentEditMiddleware,
-        roleGuard(ADMIN_ROLES),
+        roleGuard(EDITOR_ROLES),
         departmentWriteMiddleware,
         async (c) => {
             const repository = repositoryFactory(

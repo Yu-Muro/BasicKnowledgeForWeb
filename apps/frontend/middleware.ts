@@ -5,7 +5,7 @@ import { AuthLookupError, fetchCurrentUser } from './app/lib/authLookup';
 // JWT_SECRET は Edge Runtime では process.env から取得
 const JWT_SECRET = process.env.JWT_SECRET ?? '';
 
-type AuthPayload = { id: string; role: string; exp: number };
+type AuthPayload = { id: string; role: string };
 type AccessPayload = { event_id: string; exp: number };
 
 function debugLog(message: string, details: Record<string, unknown> = {}) {
@@ -23,11 +23,7 @@ async function verifyToken<T>(token: string): Promise<T | null> {
 }
 
 async function verifyAuthToken(token: string): Promise<AuthPayload | null> {
-    const auth = await verifyToken<AuthPayload>(token);
-    if (!auth) return null;
-    const user = await fetchCurrentUser(token);
-    if (!user || user.id !== auth.id) return null;
-    return { ...auth, role: user.role };
+    return fetchCurrentUser(token) as Promise<AuthPayload | null>;
 }
 
 // Public entry points remain available even when account lookup is blocked.
@@ -42,7 +38,7 @@ async function verifyPublicAuthToken(
     }
 }
 
-// コンテンツページ: access_token または auth_token(admin) が必要
+// コンテンツページ: access_token またはスタッフ・管理者のセッションが必要
 const CONTENT_PATHS = [
     '/',
     '/timetable',
@@ -53,7 +49,7 @@ const CONTENT_PATHS = [
     '/search',
 ];
 
-// 管理者ダッシュボード（要ログイン）
+// ログイン済みスタッフ・管理者の設定画面
 const USER_AUTH_PATHS = ['/dashboard'];
 
 // 管理者専用ルート
@@ -70,7 +66,7 @@ async function protectRoute(request: NextRequest) {
     if (pathname.startsWith('/login')) {
         if (authToken) {
             const auth = await verifyPublicAuthToken(authToken);
-            if (auth?.role === 'admin') {
+            if (auth && ['admin', 'user'].includes(auth.role)) {
                 debugLog('redirecting /login -> /dashboard (admin token)', {
                     role: auth.role,
                 });
@@ -92,7 +88,7 @@ async function protectRoute(request: NextRequest) {
             return NextResponse.redirect(new URL('/', request.url));
         if (authToken) {
             const auth = await verifyPublicAuthToken(authToken);
-            if (auth?.role === 'admin') {
+            if (auth && ['admin', 'user'].includes(auth.role)) {
                 debugLog('redirecting /access -> / (admin token)', {
                     role: auth.role,
                 });
@@ -139,7 +135,7 @@ async function protectRoute(request: NextRequest) {
             return NextResponse.redirect(new URL('/login', request.url));
         }
         const auth = await verifyAuthToken(authToken);
-        if (auth?.role !== 'admin') {
+        if (!auth || !['admin', 'user'].includes(auth.role)) {
             debugLog('redirect:/login dashboard auth failed', {
                 pathname,
                 hasAuthToken: true,
@@ -172,7 +168,7 @@ async function protectRoute(request: NextRequest) {
                     throw error;
                 },
             );
-            if (auth?.role === 'admin') {
+            if (auth && ['admin', 'user'].includes(auth.role)) {
                 debugLog('allow content with admin token', {
                     pathname,
                     role: auth.role,

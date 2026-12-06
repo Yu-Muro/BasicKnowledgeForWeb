@@ -7,11 +7,13 @@ import { contentAccessMiddleware } from '@backend/src/presentation/middleware/co
 import { createAuthenticationContext } from '@backend/src/presentation/routes/authenticationContext';
 import { createAuthRoutes } from '@backend/src/presentation/routes/authRoutes';
 import { createDepartmentRoutes } from '@backend/src/presentation/routes/departmentRoutes';
+import { createSessionValidation } from '@backend/src/presentation/routes/sessionValidation';
 import { createRoomRoutes } from '@backend/src/presentation/routes/roomRoutes';
 import { createUserRoutes } from '@backend/src/presentation/routes/userRoutes';
 import { describe, expect, it, jest } from '@jest/globals';
 import { Hono } from 'hono';
 import { sign } from 'hono/jwt';
+import { testAuthentication } from '../helpers/authentication';
 import {
     department,
     departmentRepository,
@@ -57,9 +59,13 @@ function app(repo: IUserRepository, pending = false) {
             () => ({ isDepartmentMigrationPending: async () => pending }),
         ),
     );
+    app.use('/api/*', createSessionValidation(() => repo, async (env) => testAuthentication(env, repo)));
     app.route(
         '/api',
-        createAuthRoutes(() => repo),
+        createAuthRoutes(
+            () => repo,
+            async (env) => testAuthentication(env, repo),
+        ),
     );
     app.route('/api', createRoomRoutes());
     app.get('/api/future-content', contentAccessMiddleware, (c) =>
@@ -452,7 +458,7 @@ it('認証リポジトリの構築失敗もJSONの503にする', async () => {
     const application = new Hono<{ Bindings: Env }>();
     application.use(
         '/api/*',
-        createAuthenticationContext(() => {
+        createSessionValidation(() => repository(), async () => {
             throw new Error('configuration');
         }),
     );
