@@ -35,7 +35,7 @@ beforeEach(() => {
                 id: 'user-1',
                 name: '山田太郎',
                 email: 'yamada@example.com',
-                role: 'user',
+                role: 'staff',
             }),
             { status: 200 },
         ),

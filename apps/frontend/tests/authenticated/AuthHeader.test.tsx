@@ -108,18 +108,21 @@ describe('AuthHeader', () => {
     });
 
     describe('会期セレクター — 権限制御', () => {
-        it('閲覧者では会期セレクターが表示されないこと', () => {
-            renderHeader({
-                ...defaultProps,
-                role: 'viewer',
-                accessCodes: ACCESS_CODES,
-            });
-            expect(
-                screen.queryByRole('combobox', { name: '会期を選択' }),
-            ).not.toBeInTheDocument();
-        });
+        it.each(['viewer', 'user'])(
+            '%s ロールでは会期セレクターが表示されないこと',
+            (role) => {
+                renderHeader({
+                    ...defaultProps,
+                    role,
+                    accessCodes: ACCESS_CODES,
+                });
+                expect(
+                    screen.queryByRole('combobox', { name: '会期を選択' }),
+                ).not.toBeInTheDocument();
+            },
+        );
 
-        it.each(['admin', 'user'])(
+        it.each(['admin', 'staff'])(
             '%s ロールでは会期セレクターが表示されること',
             (role) => {
                 renderHeader({

@@ -46,8 +46,8 @@ beforeEach(() => {
         const cookie = (init?.headers as Record<string, string>)?.Cookie ?? '';
         if (cookie.includes('tampered'))
             return new Response('{}', { status: 401 });
-        const user = cookie.includes('user.token')
-            ? { ...adminPayload, id: 'user-id', role: 'user' }
+        const user = cookie.includes('staff.token')
+            ? { ...adminPayload, id: 'staff-id', role: 'staff' }
             : adminPayload;
         return new Response(JSON.stringify(user));
     });
@@ -82,12 +82,12 @@ describe('公開ページ', () => {
 
     it('部署スタッフは/dashboardへ移動すること', async () => {
         mockVerify.mockResolvedValue({
-            id: 'user-id',
-            role: 'user',
+            id: 'staff-id',
+            role: 'staff',
             exp: 9_999_999_999,
         });
         const res = await middleware(
-            createRequest('/login', { auth_token: 'user.token' }),
+            createRequest('/login', { auth_token: 'staff.token' }),
         );
         expect(res.headers.get('location')).toContain('/dashboard');
     });
@@ -112,12 +112,12 @@ describe('公開ページ', () => {
 
     it('部署スタッフは/へ移動すること', async () => {
         mockVerify.mockResolvedValue({
-            id: 'user-id',
-            role: 'user',
+            id: 'staff-id',
+            role: 'staff',
             exp: 9_999_999_999,
         });
         const res = await middleware(
-            createRequest('/access', { auth_token: 'user.token' }),
+            createRequest('/access', { auth_token: 'staff.token' }),
         );
         expect(res.headers.get('location')).toContain('/');
     });
@@ -142,14 +142,14 @@ describe('/admin/* 保護', () => {
         expect(res.headers.get('location')).toContain('/login');
     });
 
-    it('user ロールのトークンは /login にリダイレクトされること', async () => {
+    it('staff ロールのトークンは /login にリダイレクトされること', async () => {
         mockVerify.mockResolvedValue({
-            id: 'user-id',
-            role: 'user',
+            id: 'staff-id',
+            role: 'staff',
             exp: 9_999_999_999,
         });
         const res = await middleware(
-            createRequest('/admin/dashboard', { auth_token: 'user.token' }),
+            createRequest('/admin/dashboard', { auth_token: 'staff.token' }),
         );
         expect(res.status).toBe(307);
         expect(res.headers.get('location')).toContain('/login');
@@ -175,12 +175,12 @@ describe('/dashboard 保護', () => {
 
     it('部署スタッフはダッシュボードにアクセスできること', async () => {
         mockVerify.mockResolvedValue({
-            id: 'user-id',
-            role: 'user',
+            id: 'staff-id',
+            role: 'staff',
             exp: 9_999_999_999,
         });
         const res = await middleware(
-            createRequest('/dashboard', { auth_token: 'user.token' }),
+            createRequest('/dashboard', { auth_token: 'staff.token' }),
         );
         expect(res.status).toBe(200);
         expect(res.headers.get('location')).toBeNull();
@@ -256,7 +256,7 @@ describe('現在のアカウント状態による保護', () => {
     it('古い管理者トークンでも降格後は管理画面へ入れない', async () => {
         mockVerify.mockResolvedValue(adminPayload);
         mockBackendFetch.mockResolvedValue(
-            new Response(JSON.stringify({ ...adminPayload, role: 'user' })),
+            new Response(JSON.stringify({ ...adminPayload, role: 'staff' })),
         );
         const res = await middleware(
             createRequest('/admin/access-codes', {
@@ -314,13 +314,13 @@ describe('認証の一時障害と会期閲覧', () => {
             );
         },
     );
-    it('/departmentsは一般ユーザーを管理画面へ通さない', async () => {
-        mockVerify.mockResolvedValue({ ...adminPayload, role: 'user' });
+    it('/departmentsは部署スタッフを管理画面へ通さない', async () => {
+        mockVerify.mockResolvedValue({ ...adminPayload, role: 'staff' });
         mockBackendFetch.mockResolvedValue(
-            new Response(JSON.stringify({ ...adminPayload, role: 'user' })),
+            new Response(JSON.stringify({ ...adminPayload, role: 'staff' })),
         );
         const response = await middleware(
-            createRequest('/departments', { auth_token: 'user.token' }),
+            createRequest('/departments', { auth_token: 'staff.token' }),
         );
         expect(response.status).toBe(307);
         expect(response.headers.get('location')).toContain('/login');
@@ -407,12 +407,52 @@ it('管理者セッションはBackendで検証しJWTとして検証しない', 
     );
 });
 
-
-it.each(['/', '/timetable', '/rooms', '/events', '/shop', '/others', '/search'])('部署スタッフはアクセスコードなしで%sを利用できる', async (path) => {
-    const res = await middleware(createRequest(path, { auth_token: 'user.token' }));
+it.each([
+    '/',
+    '/timetable',
+    '/rooms',
+    '/events',
+    '/shop',
+    '/others',
+    '/search',
+])('部署スタッフはアクセスコードなしで%sを利用できる', async (path) => {
+    const res = await middleware(
+        createRequest(path, { auth_token: 'staff.token' }),
+    );
+    expect(res.status).toBe(200);
     expect(res.headers.get('location')).toBeNull();
 });
 it('部署管理画面への部署スタッフの直接アクセスを拒否する', async () => {
-    const res = await middleware(createRequest('/departments', { auth_token: 'user.token' }));
+    const res = await middleware(
+        createRequest('/departments', { auth_token: 'staff.token' }),
+    );
     expect(res.headers.get('location')).toContain('/login');
+});
+
+describe('承認待ちのユーザー', () => {
+    const pendingUser = { ...adminPayload, id: 'pending-id', role: 'user' };
+
+    it('ログイン画面からダッシュボードへ転送しない', async () => {
+        mockBackendFetch.mockResolvedValue(
+            new Response(JSON.stringify(pendingUser)),
+        );
+        const res = await middleware(
+            createRequest('/login', { auth_token: 'pending.token' }),
+        );
+        expect(res.status).toBe(200);
+        expect(res.headers.get('location')).toBeNull();
+    });
+
+    it.each(['/dashboard', '/rooms', '/admin/access-codes'])(
+        '%sを利用できない',
+        async (path) => {
+            mockBackendFetch.mockResolvedValue(
+                new Response(JSON.stringify(pendingUser)),
+            );
+            const res = await middleware(
+                createRequest(path, { auth_token: 'pending.token' }),
+            );
+            expect(res.status).not.toBe(200);
+        },
+    );
 });

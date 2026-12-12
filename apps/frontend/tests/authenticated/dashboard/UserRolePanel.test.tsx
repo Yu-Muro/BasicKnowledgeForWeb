@@ -1,16 +1,17 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 
+const mockRouter = {
+    refresh: jest.fn(),
+    prefetch: jest.fn(),
+    push: jest.fn(),
+    replace: jest.fn(),
+    back: jest.fn(),
+    forward: jest.fn(),
+};
 jest.mock('next/navigation', () => ({
-    useRouter: () => ({
-        refresh: jest.fn(),
-        prefetch: jest.fn(),
-        push: jest.fn(),
-        replace: jest.fn(),
-        back: jest.fn(),
-        forward: jest.fn(),
-    }),
+    useRouter: () => mockRouter,
 }));
 
 jest.mock('@frontend/app/actions/dashboard', () => ({
@@ -34,7 +35,7 @@ const MOCK_USERS = [
         name: '山田太郎',
         email: 'yamada@example.com',
         departmentId: 'dept-1',
-        role: 'user' as const,
+        role: 'staff' as const,
     },
     {
         id: 'user-2',
@@ -113,7 +114,7 @@ describe('UserRolePanel', () => {
         await waitFor(() => {
             expect(mockUpdateRole).toHaveBeenCalledWith(
                 'user-1',
-                'user',
+                'staff',
                 'dept-1',
             );
         });
@@ -154,7 +155,7 @@ describe('UserRolePanel', () => {
 
     it('スナップショットが古くても更新対象ユーザーの表示ロールは新しい値を維持する', async () => {
         const user = userEvent.setup();
-        // あえて古い一覧（user-1 が user のまま）を返す
+        // あえて古い一覧（user-1 が staff のまま）を返す
         mockUpdateRole.mockResolvedValue({
             success: true,
             data: Array.from(MOCK_USERS),
@@ -185,6 +186,108 @@ describe('UserRolePanel', () => {
             );
         });
         expect(selects[0]).toHaveValue('admin');
+    });
+
+    it('ロールは承認待ち・スタッフ・管理者から選べる', () => {
+        render(
+            <UserRolePanel
+                departments={[{ id: 'dept-1', name: '企画部' }]}
+                currentUserId='admin-1'
+                initialUsers={MOCK_USERS}
+            />,
+        );
+
+        const [roleSelect] = screen.getAllByRole('combobox', {
+            name: '山田太郎のロール',
+        });
+        expect(
+            within(roleSelect)
+                .getAllByRole('option')
+                .map((option) => option.textContent),
+        ).toEqual(['承認待ち', 'スタッフ', '管理者']);
+        expect(roleSelect).toHaveDisplayValue('スタッフ');
+    });
+
+    it('承認待ちのユーザーを所属部署のスタッフとして承認する', async () => {
+        const actor = userEvent.setup();
+        const pendingUser = {
+            id: 'pending-1',
+            name: '佐藤花子',
+            email: 'sato@example.com',
+            departmentId: 'dept-1',
+            role: 'user' as const,
+        };
+        mockUpdateRole.mockResolvedValue({
+            success: true,
+            data: [{ ...pendingUser, role: 'staff' }],
+        });
+        render(
+            <UserRolePanel
+                departments={[{ id: 'dept-1', name: '企画部' }]}
+                currentUserId='admin-1'
+                initialUsers={[pendingUser]}
+            />,
+        );
+
+        const [roleSelect] = screen.getAllByRole('combobox', {
+            name: '佐藤花子のロール',
+        });
+        expect(roleSelect).toHaveDisplayValue('承認待ち');
+        expect(screen.getByTestId('role-pending-1')).toHaveTextContent(
+            '承認待ち',
+        );
+        await actor.selectOptions(roleSelect, 'staff');
+        await actor.click(screen.getAllByRole('button', { name: '変更' })[0]);
+
+        await waitFor(() =>
+            expect(mockUpdateRole).toHaveBeenCalledWith(
+                'pending-1',
+                'staff',
+                'dept-1',
+            ),
+        );
+        expect(await screen.findByRole('status')).toHaveTextContent(
+            'ユーザーのロールを更新しました',
+        );
+        expect(screen.getByTestId('role-pending-1')).toHaveTextContent(
+            'スタッフ',
+        );
+    });
+
+    it('自分の管理者権限を外した場合はログイン画面へ移動する', async () => {
+        const actor = userEvent.setup();
+        mockUpdateRole.mockResolvedValue({ success: true });
+        render(
+            <UserRolePanel
+                departments={[{ id: 'dept-1', name: '企画部' }]}
+                currentUserId='admin-1'
+                initialUsers={[
+                    {
+                        id: 'admin-1',
+                        name: '管理者B',
+                        email: 'admin-b@example.com',
+                        departmentId: 'dept-1',
+                        role: 'admin',
+                    },
+                ]}
+            />,
+        );
+
+        await actor.selectOptions(
+            screen.getAllByRole('combobox', { name: '管理者Bのロール' })[0],
+            'staff',
+        );
+        await actor.click(screen.getAllByRole('button', { name: '変更' })[0]);
+
+        await waitFor(() =>
+            expect(mockRouter.replace).toHaveBeenCalledWith('/login'),
+        );
+        expect(mockUpdateRole).toHaveBeenCalledWith(
+            'admin-1',
+            'staff',
+            'dept-1',
+        );
+        expect(mockRouter.refresh).not.toHaveBeenCalled();
     });
 
     it('アクション失敗時にエラーメッセージを表示する', async () => {
@@ -256,21 +359,35 @@ describe('所属部署とユーザー削除', () => {
             '所属部署を更新しました',
         );
     });
-    it('部署未選択の一般ユーザーへの変更を拒否する', async () => {
-        const user = userEvent.setup();
-        render(
-            <UserRolePanel
-                initialUsers={[{ ...MOCK_USERS[0], departmentId: null }]}
-                departments={departments}
-                currentUserId='user-2'
-            />,
-        );
-        await user.click(screen.getAllByRole('button', { name: '変更' })[0]);
-        expect(mockUpdateRole).not.toHaveBeenCalled();
-        expect(screen.getByRole('alert')).toHaveTextContent(
-            '一般ユーザーには部署を選択してください',
-        );
-    });
+    it.each([
+        ['承認待ち', 'user'],
+        ['スタッフ', 'staff'],
+    ] as const)(
+        '部署未選択のまま%sへ変更しようとすると拒否する',
+        async (_label, role) => {
+            const user = userEvent.setup();
+            render(
+                <UserRolePanel
+                    initialUsers={[{ ...MOCK_USERS[0], departmentId: null }]}
+                    departments={departments}
+                    currentUserId='user-2'
+                />,
+            );
+            await user.selectOptions(
+                screen.getAllByRole('combobox', {
+                    name: '山田太郎のロール',
+                })[0],
+                role,
+            );
+            await user.click(
+                screen.getAllByRole('button', { name: '変更' })[0],
+            );
+            expect(mockUpdateRole).not.toHaveBeenCalled();
+            expect(screen.getByRole('alert')).toHaveTextContent(
+                '管理者以外には部署を選択してください',
+            );
+        },
+    );
     it('確認後にユーザーを削除し一覧から除く', async () => {
         const user = userEvent.setup();
         global.confirm = jest.fn<typeof confirm>().mockReturnValue(true);

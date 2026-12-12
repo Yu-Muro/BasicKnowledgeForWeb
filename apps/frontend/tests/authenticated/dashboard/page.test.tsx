@@ -52,7 +52,7 @@ const MOCK_USER_PAYLOAD = {
     id: 'user-1',
     name: '山田太郎',
     email: 'yamada@example.com',
-    role: 'user',
+    role: 'staff',
     exp: Math.floor(Date.now() / 1000) + 3600,
 };
 
@@ -69,13 +69,19 @@ const MOCK_USERS = [
         id: 'user-1',
         name: '山田太郎',
         email: 'yamada@example.com',
-        role: 'user',
+        role: 'staff',
     },
     {
         id: 'admin-1',
         name: '管理者A',
         email: 'admin@example.com',
         role: 'admin',
+    },
+    {
+        id: 'pending-1',
+        name: '佐藤花子',
+        email: 'sato@example.com',
+        role: 'user',
     },
 ];
 
@@ -98,7 +104,7 @@ describe('DashboardPage', () => {
             authToken: null,
             accessToken: null,
             eventId: null,
-            role: 'user',
+            role: 'staff',
         });
 
         await expect(DashboardPage(buildPageProps())).rejects.toThrow(
@@ -111,7 +117,7 @@ describe('DashboardPage', () => {
             authToken: 'invalid-not-a-jwt',
             accessToken: null,
             eventId: null,
-            role: 'user',
+            role: 'staff',
         });
 
         await expect(DashboardPage(buildPageProps())).rejects.toThrow(
@@ -125,7 +131,7 @@ describe('DashboardPage', () => {
             user: MOCK_USER_PAYLOAD,
             accessToken: null,
             eventId: null,
-            role: 'user',
+            role: 'staff',
         });
 
         const element = await DashboardPage(buildPageProps());
@@ -142,7 +148,7 @@ describe('DashboardPage', () => {
             user: MOCK_USER_PAYLOAD,
             accessToken: null,
             eventId: null,
-            role: 'user',
+            role: 'staff',
         });
 
         const element = await DashboardPage(buildPageProps());
@@ -156,13 +162,13 @@ describe('DashboardPage', () => {
         ).toBeInTheDocument();
     });
 
-    it('user ロール時にユーザー管理・管理メニューが表示されない', async () => {
+    it('staff ロール時にユーザー管理・管理メニューが表示されない', async () => {
         mockResolveAuth.mockResolvedValue({
             authToken: 'opaque-user-session',
             user: MOCK_USER_PAYLOAD,
             accessToken: null,
             eventId: null,
-            role: 'user',
+            role: 'staff',
         });
 
         const element = await DashboardPage(buildPageProps());
@@ -221,5 +227,9 @@ describe('DashboardPage', () => {
         expect(screen.getAllByText('admin@example.com').length).toBeGreaterThan(
             0,
         );
+        for (const select of screen.getAllByRole('combobox', {
+            name: '佐藤花子のロール',
+        }))
+            expect(select).toHaveDisplayValue('承認待ち');
     });
 });

@@ -17,7 +17,7 @@ const users = [
         id: 'u1',
         name: '削除されたスタッフ',
         email: 'staff@test.com',
-        role: 'user',
+        role: 'staff',
     },
 ];
 const departments = [{ id: 'd1', name: '総務' }];
@@ -26,12 +26,13 @@ beforeEach(() => {
     jest.spyOn(window, 'confirm').mockReturnValue(true);
 });
 describe('DeletedUserPanel', () => {
-    it('一般ユーザーは部署選択後に復元でき、成功後に一覧から消える', async () => {
+    it('スタッフは部署選択後に復元でき、成功後に一覧から消える', async () => {
         jest.mocked(restoreUserAction).mockResolvedValue({ success: true });
         const client = userEvent.setup();
         render(
             <DeletedUserPanel initialUsers={users} departments={departments} />,
         );
+        expect(screen.getByText('ロール: スタッフ')).toBeInTheDocument();
         expect(screen.getByRole('button', { name: '復元' })).toBeDisabled();
         await client.selectOptions(
             screen.getByLabelText('削除されたスタッフの復元先部署'),

@@ -167,7 +167,7 @@ describe('OthersPage', () => {
         expect(screen.getByText(/スタッフ控室: 内線123/)).toBeInTheDocument();
     });
 
-    it.each(['admin', 'user'])(
+    it.each(['admin', 'staff'])(
         '%s ロールの場合、編集パネルを表示する',
         async (role) => {
             const adminAuth: serverAuth.ResolvedAuth = {

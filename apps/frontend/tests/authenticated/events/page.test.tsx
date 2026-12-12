@@ -211,7 +211,7 @@ describe('EventsPage', () => {
         expect(screen.getByText('日時未定')).toBeInTheDocument();
     });
 
-    it.each(['admin', 'user'])(
+    it.each(['admin', 'staff'])(
         '%s ロールの場合、編集パネルを表示する',
         async (role) => {
             const adminAuth: serverAuth.ResolvedAuth = {

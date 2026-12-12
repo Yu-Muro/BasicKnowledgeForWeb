@@ -14,7 +14,7 @@ const me = {
     id: 'user-1',
     name: 'スタッフ',
     email: 'staff@test.com',
-    role: 'user',
+    role: 'staff',
     departmentId: 'dept-2',
 };
 function jwt(payload: object) {
@@ -35,9 +35,18 @@ describe('現在のロールと所属を使った認証情報', () => {
         setCookies({ auth_token: auth });
         mockFetch.mockResolvedValue(new Response(JSON.stringify(me)));
         const result = await resolveAuth('event-1');
-        expect(result.role).toBe('user');
+        expect(result.role).toBe('staff');
         expect(result.user?.departmentId).toBe('dept-2');
         expect(result.eventId).toBe('event-1');
+    });
+    it('承認待ちのロールが返っても部署スタッフとして扱わない', async () => {
+        setCookies({ auth_token: 'opaque-session' });
+        mockFetch.mockResolvedValue(
+            new Response(JSON.stringify({ ...me, role: 'user' })),
+        );
+        await expect(resolveAuth('event-1')).rejects.toMatchObject({
+            status: 503,
+        });
     });
     it('削除されたユーザーは有効な古いトークンでも未認証になる', async () => {
         setCookies({ auth_token: jwt({ ...me, role: 'admin' }) });

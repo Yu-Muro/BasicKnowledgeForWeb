@@ -249,7 +249,7 @@ describe('ShopPage', () => {
         expect(screen.getAllByText('No Image')).toHaveLength(2);
     });
 
-    it.each(['admin', 'user'])(
+    it.each(['admin', 'staff'])(
         '%s ロールの場合、編集パネルを表示する',
         async (role) => {
             const adminAuth: serverAuth.ResolvedAuth = {
