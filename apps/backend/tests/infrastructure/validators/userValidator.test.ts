@@ -26,8 +26,8 @@ describe('createUserSchema', () => {
         expect(result.data.role).toBe('user');
     });
 
-    it('管理者としての自己登録を拒否する', () => {
-        expect(createUserSchema.safeParse({ ...validInput, role: 'admin' }).success).toBe(false);
+    it.each(['admin', 'staff'])('%sとしての自己登録を拒否する', (role) => {
+        expect(createUserSchema.safeParse({ ...validInput, role }).success).toBe(false);
     });
     it('部署未指定での登録を拒否する', () => {
         expect(createUserSchema.safeParse({ ...validInput, departmentId: undefined }).success).toBe(false);

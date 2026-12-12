@@ -81,6 +81,13 @@ export const handlers = [
             );
         }
 
+        if (body.email === 'pending@example.com') {
+            return HttpResponse.json(
+                { error: '管理者の承認後にログインできます' },
+                { status: 403 },
+            );
+        }
+
         return HttpResponse.json(
             { error: 'メールアドレスまたはパスワードが正しくありません' },
             { status: 401 },

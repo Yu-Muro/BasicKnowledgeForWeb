@@ -47,6 +47,14 @@ jobs:
     needs: deploy-email-worker
     environment: prod
     steps:
+      - name: Validate authentication secret
+        env:
+          BETTER_AUTH_SECRET: ${{ secrets.BETTER_AUTH_SECRET }}
+        run: |
+          if [ "${#BETTER_AUTH_SECRET}" -lt 32 ]; then
+            echo "::error::Register BETTER_AUTH_SECRET with at least 32 characters before deploying."
+            exit 1
+          fi
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -67,6 +75,7 @@ jobs:
         run: |
           cd apps/backend
           bun run db:migrate:expand
+          bun scripts/assert-auth-migration.ts
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
 
@@ -81,10 +90,12 @@ jobs:
           secrets: |
             DATABASE_URL
             JWT_SECRET
+            BETTER_AUTH_SECRET
           environment: prod
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           JWT_SECRET: ${{ secrets.JWT_SECRET }}
+          BETTER_AUTH_SECRET: ${{ secrets.BETTER_AUTH_SECRET }}
 
       - name: Notify deployment
         env:
@@ -157,7 +168,7 @@ jobs:
       - name: Setup Bun workspace
         uses: $/.github/actions/setup-bun-project
 
-      - name: Finalize department migration after both applications deploy
+      - name: Finalize contract migrations after both applications deploy
         run: |
           cd apps/backend
           bun run db:migrate

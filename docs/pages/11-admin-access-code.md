@@ -42,7 +42,7 @@
 
 ## 関連 API
 ### `POST /api/access-codes/verify`
-- `user` 向け `/access` 画面で利用
+- アクセスコード利用者向けの `/access` 画面で利用
 - 成功時 `access_token` を発行
 
 ## 実装メモ

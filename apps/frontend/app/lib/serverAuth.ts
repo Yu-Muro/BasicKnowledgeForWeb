@@ -1,3 +1,4 @@
+import { isStaffRole } from '@backend/src/infrastructure/validators/rolePolicy';
 import { cookies } from 'next/headers';
 import { cache } from 'react';
 import { AuthLookupError, fetchCurrentUser } from './authLookup';
@@ -55,21 +56,16 @@ const resolveSession = cache(async () => {
     const rawAuthToken = cookieStore.get('auth_token')?.value ?? null;
     const rawAccessToken = cookieStore.get('access_token')?.value ?? null;
 
-    const authPayload = rawAuthToken
-        ? decodeJwtPayload<AuthPayload>(rawAuthToken)
-        : null;
     const accessPayload = rawAccessToken
         ? decodeJwtPayload<AccessPayload>(rawAccessToken)
         : null;
 
-    const validAuthPayload =
-        authPayload && !isTokenExpired(authPayload) ? authPayload : null;
     const validAccessPayload =
         accessPayload && !isTokenExpired(accessPayload) ? accessPayload : null;
 
     let currentUser: AuthPayload | null = null;
     let authError: AuthLookupError | null = null;
-    if (validAuthPayload && rawAuthToken) {
+    if (rawAuthToken) {
         try {
             currentUser = await fetchCurrentUser(rawAuthToken);
         } catch (error) {
@@ -82,7 +78,7 @@ const resolveSession = cache(async () => {
     const authToken = currentUser ? rawAuthToken : null;
     const accessToken = validAccessPayload ? rawAccessToken : null;
 
-    const role = currentUser?.role ?? 'user';
+    const role = currentUser?.role ?? 'viewer';
     return {
         authToken,
         accessToken,
@@ -101,10 +97,9 @@ export async function resolveAuth(
         await resolveSession();
     if (authError && !(options.allowAccessFallback && accessToken))
         throw authError;
-    const eventId =
-        role === 'admin'
-            ? (searchParamEventId ?? null)
-            : (accessPayload?.event_id ?? null);
+    const eventId = isStaffRole(role)
+        ? (searchParamEventId ?? null)
+        : (accessPayload?.event_id ?? null);
     return { eventId, authToken, accessToken, role, user };
 }
 
@@ -114,7 +109,7 @@ export function buildContentFetchHeaders(
     accessToken: string | null,
     role: string,
 ): HeadersInit {
-    const isPrivileged = role === 'admin';
+    const isPrivileged = isStaffRole(role);
     const headers: HeadersInit = {
         'x-event-id': eventId,
     };

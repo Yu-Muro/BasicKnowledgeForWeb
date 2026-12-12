@@ -1,9 +1,19 @@
 import type { Env } from '@backend/src/db/connection';
+import { isStaffRole } from '@backend/src/infrastructure/validators/rolePolicy';
 import { getCookie } from 'hono/cookie';
 import { createMiddleware } from 'hono/factory';
 import { verify } from 'hono/jwt';
 import { type AuthVariables, authMiddleware } from './authMiddleware';
-// A valid event token is independent of the account cookie, including HEAD requests.
+
+/**
+ * コンテンツ閲覧用ミドルウェア。
+ *
+ * 以下のいずれかを満たす場合にリクエストを通過させる:
+ * - access_token が有効、かつ JWT 内の event_id が x-event-id ヘッダーと一致する
+ * - DBセッションが有効で、管理者または部署スタッフである
+ *
+ * 閲覧のみの利用者と承認待ちアカウントは access_token が必要。
+ */
 export const contentAccessMiddleware = createMiddleware<{
     Bindings: Env;
     Variables: AuthVariables;
@@ -18,8 +28,9 @@ export const contentAccessMiddleware = createMiddleware<{
             /* Try the account session. */
         }
     }
+
     return authMiddleware(c, async () => {
-        if (c.get('user').role !== 'admin') {
+        if (!isStaffRole(c.get('user').role)) {
             c.res = c.json({ error: 'Unauthorized' }, 401);
             return;
         }

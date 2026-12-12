@@ -1,3 +1,4 @@
+import { isStaffRole } from '@backend/src/infrastructure/validators/rolePolicy';
 import { fetchFromBackend } from '@frontend/app/lib/backendFetch';
 import {
     buildContentFetchHeaders,
@@ -68,7 +69,7 @@ export default async function OthersPage({
     const items = await fetchOtherItems(eventId, authToken, accessToken, role);
     const sorted = [...items].sort((a, b) => a.displayOrder - b.displayOrder);
 
-    if (role === 'admin') {
+    if (isStaffRole(role)) {
         return <OtherItemAdminPanel items={sorted} eventId={eventId} />;
     }
 

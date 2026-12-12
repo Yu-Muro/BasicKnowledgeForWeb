@@ -3,15 +3,21 @@ import type {
     IUserRepository,
     User,
 } from '@backend/src/infrastructure/repositories/user/IUserRepository';
+import {
+    DEPARTMENT_REQUIRED_MESSAGE,
+    PENDING_APPROVAL_MESSAGE,
+} from '@backend/src/infrastructure/validators/rolePolicy';
 import { contentAccessMiddleware } from '@backend/src/presentation/middleware/contentAccessMiddleware';
 import { createAuthenticationContext } from '@backend/src/presentation/routes/authenticationContext';
 import { createAuthRoutes } from '@backend/src/presentation/routes/authRoutes';
 import { createDepartmentRoutes } from '@backend/src/presentation/routes/departmentRoutes';
+import { createSessionValidation } from '@backend/src/presentation/routes/sessionValidation';
 import { createRoomRoutes } from '@backend/src/presentation/routes/roomRoutes';
 import { createUserRoutes } from '@backend/src/presentation/routes/userRoutes';
 import { describe, expect, it, jest } from '@jest/globals';
 import { Hono } from 'hono';
 import { sign } from 'hono/jwt';
+import { testAuthentication } from '../helpers/authentication';
 import {
     department,
     departmentRepository,
@@ -53,13 +59,16 @@ function app(repo: IUserRepository, pending = false) {
     app.use(
         '/api/*',
         createAuthenticationContext(
-            () => repo,
             () => ({ isDepartmentMigrationPending: async () => pending }),
         ),
     );
+    app.use('/api/*', createSessionValidation(() => repo, async (env) => testAuthentication(env, repo)));
     app.route(
         '/api',
-        createAuthRoutes(() => repo),
+        createAuthRoutes(
+            () => repo,
+            async (env) => testAuthentication(env, repo),
+        ),
     );
     app.route('/api', createRoomRoutes());
     app.get('/api/future-content', contentAccessMiddleware, (c) =>
@@ -106,18 +115,18 @@ describe('ユーザー管理とセッションの失効', () => {
         expect(softDelete).not.toHaveBeenCalled();
     });
     it.each(['DELETE', 'PUT'])(
-        '一般ユーザーの管理操作 %s を拒否する',
+        '部署スタッフの管理操作 %s を拒否する',
         async (method) => {
             const repo = repository({
                 findById: async () => ({
                     ...admin,
-                    role: 'user',
+                    role: 'staff',
                     departmentId: department.id,
                 }),
             });
             const res = await app(repo).request(
                 `/api/users/${target}${method === 'PUT' ? '/department' : ''}`,
-                { method, headers: { Cookie: await cookie('user') } },
+                { method, headers: { Cookie: await cookie('staff') } },
                 env,
             );
             expect(res.status).toBe(403);
@@ -135,7 +144,7 @@ describe('ユーザー管理とセッションの失効', () => {
         const repo = repository({
             findById: async () => ({
                 ...admin,
-                role: 'user',
+                role: 'staff',
                 departmentId: department.id,
             }),
         });
@@ -153,16 +162,37 @@ describe('ユーザー管理とセッションの失効', () => {
         );
         expect(res.status).toBe(403);
     });
-    it('所属未設定の既存一般ユーザーを拒否する', async () => {
+    it('所属未設定の部署スタッフを拒否する', async () => {
         const res = await app(
-            repository({ findById: async () => ({ ...admin, role: 'user' }) }),
+            repository({ findById: async () => ({ ...admin, role: 'staff' }) }),
         ).request(
-            '/api/users',
-            { headers: { Cookie: await cookie('user') } },
+            '/api/timetable',
+            { headers: { Cookie: await cookie('staff') } },
             env,
         );
         expect(res.status).toBe(403);
+        expect(await res.json()).toEqual({
+            error: DEPARTMENT_REQUIRED_MESSAGE,
+        });
     });
+    it.each(['/api/auth/me', '/api/timetable', '/api/users'])(
+        '承認待ちアカウントのセッションでは%sを利用できない',
+        async (path) => {
+            const res = await app(
+                repository({
+                    findById: async () => ({
+                        ...admin,
+                        role: 'user',
+                        departmentId: department.id,
+                    }),
+                }),
+            ).request(path, { headers: { Cookie: await cookie() } }, env);
+            expect(res.status).toBe(403);
+            expect(await res.json()).toEqual({
+                error: PENDING_APPROVAL_MESSAGE,
+            });
+        },
+    );
     it('DBが取得できない場合は管理操作を通さない', async () => {
         const res = await app(
             repository({
@@ -173,7 +203,7 @@ describe('ユーザー管理とセッションの失効', () => {
         ).request('/api/users', { headers: { Cookie: await cookie() } }, env);
         expect(res.status).toBe(503);
     });
-    it('一般ユーザーへのロール変更は部署が必要', async () => {
+    it('部署スタッフへのロール変更は部署が必要', async () => {
         const res = await app(repository()).request(
             `/api/users/${target}/role`,
             {
@@ -182,13 +212,13 @@ describe('ユーザー管理とセッションの失効', () => {
                     Cookie: await cookie(),
                     'Content-Type': 'application/json',
                 },
-                body: JSON.stringify({ role: 'user' }),
+                body: JSON.stringify({ role: 'staff' }),
             },
             env,
         );
         expect(res.status).toBe(400);
     });
-    it('ロールと部署を一緒に更新する', async () => {
+    it('承認時にロールと部署を一緒に更新する', async () => {
         const updateRole = jest
             .fn<IUserRepository['updateRole']>()
             .mockResolvedValue(admin);
@@ -201,14 +231,18 @@ describe('ユーザー管理とセッションの失効', () => {
                     'Content-Type': 'application/json',
                 },
                 body: JSON.stringify({
-                    role: 'user',
+                    role: 'staff',
                     departmentId: department.id,
                 }),
             },
             env,
         );
         expect(res.status).toBe(200);
-        expect(updateRole).toHaveBeenCalledWith(target, 'user', department.id);
+        expect(updateRole).toHaveBeenCalledWith(
+            target,
+            'staff',
+            department.id,
+        );
     });
     it('管理者が既存ユーザーの部署を指定できる', async () => {
         const updateDepartment = jest
@@ -276,7 +310,7 @@ describe('レビュー指摘の回帰', () => {
         expect(softDelete).not.toHaveBeenCalled();
     });
     it('現在のDBの部署をme応答に含める', async () => {
-        const current = { ...admin, role: 'user', departmentId: department.id };
+        const current = { ...admin, role: 'staff', departmentId: department.id };
         const token = await sign(
             {
                 id,
@@ -295,11 +329,11 @@ describe('レビュー指摘の回帰', () => {
         );
         expect(res.status).toBe(200);
         expect(await res.json()).toMatchObject({
-            role: 'user',
+            role: 'staff',
             departmentId: department.id,
         });
     });
-    it.each(['expired', 'tampered', 'deleted', 'unassigned'])(
+    it.each(['expired', 'tampered', 'deleted', 'unassigned', 'pending'])(
         '有効な会期アクセスは%sのユーザー認証に影響されない',
         async (state) => {
             const token =
@@ -323,7 +357,13 @@ describe('レビュー指摘の回帰', () => {
                 findById: async () =>
                     state === 'deleted'
                         ? null
-                        : { ...admin, role: 'user', departmentId: null },
+                        : state === 'pending'
+                          ? {
+                                ...admin,
+                                role: 'user',
+                                departmentId: department.id,
+                            }
+                          : { ...admin, role: 'staff', departmentId: null },
             });
             const headers = {
                 Cookie: `auth_token=${token}; access_token=${access}`,
@@ -452,7 +492,7 @@ it('認証リポジトリの構築失敗もJSONの503にする', async () => {
     const application = new Hono<{ Bindings: Env }>();
     application.use(
         '/api/*',
-        createAuthenticationContext(() => {
+        createSessionValidation(() => repository(), async () => {
             throw new Error('configuration');
         }),
     );
@@ -472,7 +512,7 @@ it('認証リポジトリの構築失敗もJSONの503にする', async () => {
 });
 
 describe('削除済みユーザーの復元', () => {
-    it.each(['admin', 'user'])(
+    it.each(['admin', 'staff'])(
         '削除済み一覧は管理者のみ閲覧できる (%s)',
         async (role) => {
             const findAll = jest
@@ -502,7 +542,7 @@ describe('削除済みユーザーの復元', () => {
     );
     it.each([
         ['admin', false, 200],
-        ['user', false, 403],
+        ['staff', false, 403],
         ['admin', true, 503],
     ] as const)(
         '復元の権限と移行中の制限 %s/%s',

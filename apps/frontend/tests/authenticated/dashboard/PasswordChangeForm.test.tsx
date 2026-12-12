@@ -1,6 +1,12 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+import {
+    act,
+    fireEvent,
+    render,
+    screen,
+    waitFor,
+} from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 
 jest.mock('@frontend/app/actions/dashboard', () => ({
     changePasswordAction: jest.fn(),
@@ -29,7 +35,7 @@ beforeEach(() => {
                 id: 'user-1',
                 name: '山田太郎',
                 email: 'yamada@example.com',
-                role: 'user',
+                role: 'staff',
             }),
             { status: 200 },
         ),
@@ -37,6 +43,41 @@ beforeEach(() => {
 });
 
 describe('PasswordChangeForm', () => {
+    it.each([128, 129])(
+        '%s文字の新しいパスワードで認証と同じ上限を適用する',
+        async (length) => {
+            mockChangePassword.mockResolvedValue({
+                success: false,
+                error: 'test-response',
+            });
+            render(<PasswordChangeForm />);
+            fireEvent.change(screen.getByLabelText('現在のパスワード'), {
+                target: { value: 'current-password' },
+            });
+            fireEvent.change(screen.getByLabelText('新しいパスワード'), {
+                target: { value: 'A'.repeat(length) },
+            });
+            fireEvent.change(screen.getByLabelText('確認'), {
+                target: { value: 'A'.repeat(length) },
+            });
+            await act(async () => {
+                fireEvent.click(
+                    screen.getByRole('button', { name: '変更する' }),
+                );
+            });
+            if (length === 128) {
+                expect(mockChangePassword).toHaveBeenCalledWith({
+                    currentPassword: 'current-password',
+                    newPassword: 'A'.repeat(128),
+                });
+            } else {
+                expect(mockChangePassword).not.toHaveBeenCalled();
+                expect(screen.getByRole('alert')).toHaveTextContent(
+                    'パスワードは128文字以内で入力してください',
+                );
+            }
+        },
+    );
     it('入力フォームを表示する', () => {
         render(<PasswordChangeForm />);
 
@@ -121,9 +162,13 @@ describe('PasswordChangeForm', () => {
             currentPassword: 'currentpass',
             newPassword: 'newpassword1',
         });
-        expect(mockFetchFromBackend).toHaveBeenCalledWith('/api/auth/me', {
-            credentials: 'include',
-        });
+        expect(mockFetchFromBackend).not.toHaveBeenCalled();
+        expect(
+            screen.getByRole('link', { name: 'ログイン画面へ' }),
+        ).toHaveAttribute('href', '/login');
+        expect(screen.getByRole('status')).toHaveTextContent(
+            '再ログインしてください',
+        );
     });
 
     it('API エラー時にエラーメッセージを表示する', async () => {
@@ -134,10 +179,7 @@ describe('PasswordChangeForm', () => {
         });
         render(<PasswordChangeForm />);
 
-        await user.type(
-            screen.getByLabelText('現在のパスワード'),
-            'wrongpass',
-        );
+        await user.type(screen.getByLabelText('現在のパスワード'), 'wrongpass');
         await user.type(
             screen.getByLabelText('新しいパスワード'),
             'newpassword1',
@@ -176,12 +218,8 @@ describe('PasswordChangeForm', () => {
         });
 
         await waitFor(() => {
-            expect(
-                screen.getByLabelText('現在のパスワード'),
-            ).toHaveValue('');
-            expect(
-                screen.getByLabelText('新しいパスワード'),
-            ).toHaveValue('');
+            expect(screen.getByLabelText('現在のパスワード')).toHaveValue('');
+            expect(screen.getByLabelText('新しいパスワード')).toHaveValue('');
             expect(screen.getByLabelText('確認')).toHaveValue('');
         });
     });

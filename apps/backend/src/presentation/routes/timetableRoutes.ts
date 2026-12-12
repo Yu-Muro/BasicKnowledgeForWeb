@@ -1,6 +1,7 @@
 import type { Env } from '@backend/src/db/connection';
 import type { ITimetableRepository } from '@backend/src/infrastructure/repositories/timetable/ITimetableRepository';
 import { TimetableRepository } from '@backend/src/infrastructure/repositories/timetable/TimetableRepository';
+import { STAFF_ROLES } from '@backend/src/infrastructure/validators/rolePolicy';
 import {
     createTimetableItem,
     deleteTimetableItem,
@@ -27,7 +28,6 @@ export function createTimetableRoutes(
     ) => new TimetableRepository(database()),
 ) {
     const app = new Hono<{ Bindings: Env; Variables: ContentEditVariables }>();
-    const ADMIN_ROLES = ['admin'];
 
     app.get('/timetable', contentAccessMiddleware, async (c) => {
         const repository = repositoryFactory(c.env, c.get('databaseClient'));
@@ -39,7 +39,7 @@ export function createTimetableRoutes(
         '/timetable',
         authMiddleware,
         contentEditMiddleware,
-        roleGuard(ADMIN_ROLES),
+        roleGuard(STAFF_ROLES),
         departmentWriteMiddleware,
         async (c) => {
             const repository = repositoryFactory(
@@ -55,7 +55,7 @@ export function createTimetableRoutes(
         '/timetable/:id',
         authMiddleware,
         contentEditMiddleware,
-        roleGuard(ADMIN_ROLES),
+        roleGuard(STAFF_ROLES),
         departmentWriteMiddleware,
         async (c) => {
             const repository = repositoryFactory(
@@ -71,7 +71,7 @@ export function createTimetableRoutes(
         '/timetable/:id',
         authMiddleware,
         contentEditMiddleware,
-        roleGuard(ADMIN_ROLES),
+        roleGuard(STAFF_ROLES),
         departmentWriteMiddleware,
         async (c) => {
             const repository = repositoryFactory(

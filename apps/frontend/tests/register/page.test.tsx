@@ -89,7 +89,9 @@ describe('RegisterPage', () => {
 
         await waitFor(() => {
             expect(
-                screen.getByText('登録が完了しました！'),
+                screen.getByText(
+                    '登録が完了しました。管理者の承認後にログインできます',
+                ),
             ).toBeInTheDocument();
         });
     });

@@ -20,6 +20,18 @@ describe('AccessPage', () => {
         expect(screen.getByRole('button', { name: '入力する' })).toBeInTheDocument();
     });
 
+    it('部署スタッフ・管理者をメールログイン画面へ案内すること', () => {
+        render(<AccessPage />);
+
+        expect(
+            screen.getByText(/部署スタッフ・管理者の方は/),
+        ).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: 'こちら' })).toHaveAttribute(
+            'href',
+            '/login',
+        );
+    });
+
     it('空送信時にバリデーションエラーが表示されること', async () => {
         const user = userEvent.setup();
         render(<AccessPage />);

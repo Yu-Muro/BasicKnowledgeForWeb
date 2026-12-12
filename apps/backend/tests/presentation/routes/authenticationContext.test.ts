@@ -5,6 +5,8 @@ import type {
     RepositoryFactory,
 } from '@backend/src/presentation/routes/requestDatabase';
 import { createUserRoutes } from '@backend/src/presentation/routes/userRoutes';
+import { createSessionValidation } from '@backend/src/presentation/routes/sessionValidation';
+import { testAuthentication } from '../../helpers/authentication';
 import { describe, expect, it, jest } from '@jest/globals';
 import { Hono } from 'hono';
 import { sign } from 'hono/jwt';
@@ -27,7 +29,6 @@ describe('リクエスト単位のDB共有', () => {
         api.use(
             '*',
             createAuthenticationContext(
-                () => userRepository(),
                 undefined,
                 () => ({ $client: { end } }) as unknown as DatabaseClient,
             ),
@@ -67,7 +68,6 @@ describe('リクエスト単位のDB共有', () => {
         api.use(
             '*',
             createAuthenticationContext(
-                () => userRepository(),
                 undefined,
                 () => ({ $client: { end } }) as unknown as DatabaseClient,
             ),
@@ -115,7 +115,6 @@ describe('リクエスト単位のDB共有', () => {
         api.use(
             '/api/*',
             createAuthenticationContext(
-                users,
                 (_env, database) => {
                     seen.push(database!());
                     return { isDepartmentMigrationPending: async () => false };
@@ -123,6 +122,7 @@ describe('リクエスト単位のDB共有', () => {
                 databaseFactory,
             ),
         );
+        api.use('/api/*', createSessionValidation(users, async (env) => testAuthentication(env)));
         api.route(
             '/api',
             createUserRoutes(users, (_env, database) => {
@@ -156,13 +156,12 @@ describe('リクエスト単位のDB共有', () => {
         const databaseFactory = jest.fn<(env: Env) => DatabaseClient>();
         const migrations =
             jest.fn<
-                NonNullable<Parameters<typeof createAuthenticationContext>[1]>
+                NonNullable<Parameters<typeof createAuthenticationContext>[0]>
             >();
         const api = new Hono<{ Bindings: Env }>();
         api.use(
             '/api/*',
             createAuthenticationContext(
-                () => userRepository(),
                 migrations,
                 databaseFactory,
             ),
@@ -199,7 +198,6 @@ describe('リクエスト単位のDB共有', () => {
         api.use(
             '*',
             createAuthenticationContext(
-                () => userRepository(),
                 undefined,
                 databaseFactory,
             ),
@@ -214,7 +212,6 @@ describe('リクエスト単位のDB共有', () => {
         api.use(
             '*',
             createAuthenticationContext(
-                () => userRepository(),
                 undefined,
                 () => ({ $client: { end } }) as unknown as DatabaseClient,
             ),

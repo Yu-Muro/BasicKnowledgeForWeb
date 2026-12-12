@@ -1,3 +1,4 @@
+import { isStaffRole } from '@backend/src/infrastructure/validators/rolePolicy';
 import { fetchFromBackend } from '@frontend/app/lib/backendFetch';
 import {
     buildContentFetchHeaders,
@@ -113,7 +114,7 @@ export default async function ShopPage({
         role,
     );
 
-    if (role === 'admin') {
+    if (isStaffRole(role)) {
         return <ShopItemAdminPanel items={rawItems} eventId={eventId} />;
     }
 

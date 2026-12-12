@@ -1,9 +1,9 @@
 import { CockroachDialect } from 'drizzle-orm/cockroach-core';
 import type { SQL } from 'drizzle-orm';
-import { describe, expect, it, jest } from '@jest/globals';
 import type { createDatabaseClient } from '@backend/src/db/connection';
 import type { User } from '@backend/src/infrastructure/repositories/user/IUserRepository';
 import { UserRepository } from '@backend/src/infrastructure/repositories/user/UserRepository';
+import { describe, expect, it, jest } from '@jest/globals';
 
 type DatabaseClient = ReturnType<typeof createDatabaseClient>;
 
@@ -141,31 +141,171 @@ describe('UserRepository', () => {
 
             expect(result).toBeNull();
         });
-    });
 
-    describe('create', () => {
-        it('ユーザーを作成して返す', async () => {
-            const valuesMock = jest.fn().mockReturnValue({
-                returning: jest
+        it('大文字小文字を区別せずに照合する', async () => {
+            const where = jest.fn().mockReturnValue({
+                limit: jest
                     .fn()
                     .mockImplementation(() => Promise.resolve([mockUser])),
             });
             const db = {
-                insert: jest.fn().mockReturnValue({ values: valuesMock }),
+                select: jest.fn().mockReturnValue({
+                    from: jest.fn().mockReturnValue({ where }),
+                }),
             } as unknown as DatabaseClient;
-            const repository = new UserRepository(db);
 
+            await new UserRepository(db).findByEmail('Test@Example.COM');
+
+            const query = new CockroachDialect().sqlToQuery(
+                where.mock.calls[0][0] as SQL,
+            );
+            expect(query.sql).toMatch(/lower\(("users"\.)?"email"\) =/);
+            expect(query.params).toEqual(['test@example.com']);
+        });
+    });
+
+    describe('ensureCredentialAccount', () => {
+        function credentialChain(
+            rows: {
+                email: string;
+                password: string;
+                credentialPassword: string | null;
+            }[],
+        ) {
+            const where = jest.fn().mockReturnValue({
+                limit: jest.fn().mockImplementation(() => Promise.resolve(rows)),
+            });
+            const execute = jest
+                .fn()
+                .mockImplementation(() => Promise.resolve([]));
+            const transaction = jest
+                .fn<
+                    (
+                        callback: (tx: { execute: typeof execute }) => Promise<void>,
+                    ) => Promise<void>
+                >()
+                .mockImplementation((callback) => callback({ execute }));
+            const db = {
+                select: jest.fn().mockReturnValue({
+                    from: jest.fn().mockReturnValue({
+                        leftJoin: jest.fn().mockReturnValue({ where }),
+                    }),
+                }),
+                transaction,
+            } as unknown as DatabaseClient;
+            return { db, where, execute, transaction };
+        }
+
+        it('同期済みなら読み取りだけで終える', async () => {
+            const { db, where, transaction } = credentialChain([
+                {
+                    email: 'test@example.com',
+                    password: 'hash',
+                    credentialPassword: 'hash',
+                },
+            ]);
+
+            await new UserRepository(db).ensureCredentialAccount(
+                'TEST@example.com',
+            );
+
+            expect(transaction).not.toHaveBeenCalled();
+            const query = new CockroachDialect().sqlToQuery(
+                where.mock.calls[0][0] as SQL,
+            );
+            expect(query.sql).toMatch(/lower\(("users"\.)?"email"\) =/);
+            expect(query.sql).toContain('"deleted_at" is null');
+            expect(query.params).toContain('test@example.com');
+        });
+
+        it('該当する利用者がいなければ何も書き込まない', async () => {
+            const { db, transaction } = credentialChain([]);
+
+            await new UserRepository(db).ensureCredentialAccount(
+                'missing@example.com',
+            );
+
+            expect(transaction).not.toHaveBeenCalled();
+        });
+
+        it.each([
+            [
+                '大文字を含むメールアドレス',
+                {
+                    email: 'Test@Example.com',
+                    password: 'hash',
+                    credentialPassword: 'hash',
+                },
+            ],
+            [
+                '資格情報の未作成',
+                {
+                    email: 'test@example.com',
+                    password: 'hash',
+                    credentialPassword: null,
+                },
+            ],
+            [
+                '旧Workerでのパスワード変更',
+                {
+                    email: 'test@example.com',
+                    password: 'new-hash',
+                    credentialPassword: 'old-hash',
+                },
+            ],
+        ])('%sは小文字化と資格情報の同期を行う', async (_, row) => {
+            const { db, execute, transaction } = credentialChain([row]);
+
+            await new UserRepository(db).ensureCredentialAccount(
+                'Test@Example.com',
+            );
+
+            expect(transaction).toHaveBeenCalledTimes(1);
+            expect(execute).toHaveBeenCalledTimes(2);
+            const [normalize, upsert] = execute.mock.calls.map(([statement]) =>
+                new CockroachDialect().sqlToQuery(statement as SQL),
+            );
+            expect(normalize.sql).toContain('SET email = lower(email)');
+            expect(normalize.params).toEqual(['test@example.com']);
+            expect(upsert.sql).toContain('ON CONFLICT (provider_id, account_id)');
+            expect(upsert.params).toEqual(['test@example.com']);
+        });
+    });
+
+    describe('create', () => {
+        it('ユーザーとcredentialアカウントを同一トランザクションで保存する', async () => {
+            const values = jest
+                .fn()
+                .mockReturnValue({
+                    returning: jest
+                        .fn()
+                        .mockImplementation(() => Promise.resolve([mockUser])),
+                });
+            const tx = { insert: jest.fn().mockReturnValue({ values }) };
+            const db = {
+                transaction: jest
+                    .fn<
+                        (
+                            callback: (transaction: typeof tx) => Promise<User>,
+                        ) => Promise<User>
+                    >()
+                    .mockImplementation((callback) => callback(tx)),
+            } as unknown as DatabaseClient;
             const input = {
-                name: 'テストユーザー',
-                email: 'test@example.com',
-                password: 'hashedPassword',
+                name: mockUser.name,
+                email: mockUser.email,
+                password: mockUser.password,
                 role: 'user',
-                departmentId: '60000000-0000-4000-8000-000000000001',
+                departmentId: mockUser.departmentId!,
             };
-            const result = await repository.create(input);
-
-            expect(result).toEqual(mockUser);
-            expect(valuesMock).toHaveBeenCalledWith(input);
+            await new UserRepository(db).create(input);
+            expect(values).toHaveBeenNthCalledWith(1, input);
+            expect(values).toHaveBeenNthCalledWith(2, {
+                userId: mockUser.id,
+                accountId: mockUser.id,
+                providerId: 'credential',
+                password: mockUser.password,
+            });
         });
     });
 
@@ -213,20 +353,42 @@ describe('UserRepository', () => {
     });
 
     describe('updatePassword', () => {
-        it('パスワードを更新する', async () => {
-            const whereMock = jest
+        it('両方のハッシュ更新と全セッション失効を同一トランザクションで行う', async () => {
+            const where = jest
+                .fn()
+                .mockReturnValue({
+                    returning: jest
+                        .fn()
+                        .mockImplementation(() =>
+                            Promise.resolve([{ id: mockUser.id }]),
+                        ),
+                });
+            const deletion = jest
                 .fn()
                 .mockImplementation(() => Promise.resolve([]));
+            const set = jest.fn().mockReturnValue({ where });
+            const tx = {
+                update: jest.fn().mockReturnValue({ set }),
+                delete: jest.fn().mockReturnValue({ where: deletion }),
+            };
             const db = {
-                update: jest.fn().mockReturnValue({
-                    set: jest.fn().mockReturnValue({ where: whereMock }),
-                }),
+                transaction: jest
+                    .fn<
+                        (
+                            callback: (transaction: typeof tx) => Promise<void>,
+                        ) => Promise<void>
+                    >()
+                    .mockImplementation((callback) => callback(tx)),
             } as unknown as DatabaseClient;
-            const repository = new UserRepository(db);
-
-            await repository.updatePassword(mockUser.id, 'hashedpassword');
-
-            expect(whereMock).toHaveBeenCalledTimes(1);
+            await new UserRepository(db).updatePassword(
+                mockUser.id,
+                'hashedpassword',
+            );
+            expect(set).toHaveBeenCalledTimes(2);
+            expect(set).toHaveBeenCalledWith(
+                expect.objectContaining({ password: 'hashedpassword' }),
+            );
+            expect(deletion).toHaveBeenCalledTimes(1);
         });
     });
 });
@@ -238,14 +400,20 @@ describe('削除・所属更新のクエリ', () => {
             .mockImplementation(() => Promise.resolve(rows));
         const where = jest.fn().mockReturnValue({ returning });
         const set = jest.fn().mockReturnValue({ where });
+        const deletion = jest.fn().mockReturnValue({ where: jest.fn<() => Promise<void>>().mockResolvedValue(undefined) });
+        const transaction = jest.fn<(callback: (db: DatabaseClient) => Promise<boolean>) => Promise<boolean>>();
         const db = {
             update: jest.fn().mockReturnValue({ set }),
+            delete: deletion,
+            transaction,
         } as unknown as DatabaseClient;
-        return { db, set, where };
+        transaction.mockImplementation((callback) => callback(db));
+        return { db, set, where, deletion };
     }
     it('論理削除時に所属を解除し、削除済みユーザーは更新対象から除外する', async () => {
-        const { db, set, where } = updateChain([mockUser]);
+        const { db, set, where, deletion } = updateChain([mockUser]);
         expect(await new UserRepository(db).softDelete(mockUser.id)).toBe(true);
+        expect(deletion).toHaveBeenCalledTimes(1);
         expect(set).toHaveBeenCalledWith(
             expect.objectContaining({
                 departmentId: null,

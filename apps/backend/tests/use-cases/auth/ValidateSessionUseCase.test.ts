@@ -1,36 +1,73 @@
+import {
+    DEPARTMENT_REQUIRED_MESSAGE,
+    PENDING_APPROVAL_MESSAGE,
+} from '@backend/src/infrastructure/validators/rolePolicy';
 import { ValidateSessionUseCase } from '@backend/src/use-cases/auth/ValidateSessionUseCase';
 import { describe, expect, it } from '@jest/globals';
 import { user, userRepository } from '../../helpers/userRepository';
 
+const staff = { ...user, role: 'staff' };
+
 describe('ValidateSessionUseCase', () => {
-    it('JWTの古い管理者ロールや部署を現在のDB値に置き換える', async () => {
+    it('DBの現在のロール・所属を返し、パスワードを含めない', async () => {
+        let requestedId: string | undefined;
         const result = await new ValidateSessionUseCase(
-            userRepository(),
-        ).execute({ ...user, role: 'admin', departmentId: 'old' });
-        expect(result).toMatchObject({
+            userRepository({
+                findById: async (id) => {
+                    requestedId = id;
+                    return staff;
+                },
+            }),
+        ).execute(user.id);
+        expect(requestedId).toBe(user.id);
+        expect(result).toEqual({
             success: true,
-            data: { role: 'user', departmentId: user.departmentId },
+            data: {
+                id: staff.id,
+                name: staff.name,
+                email: staff.email,
+                role: 'staff',
+                departmentId: staff.departmentId,
+            },
         });
-        if (result.success) expect(result.data).not.toHaveProperty('password');
     });
-    it.each([null, { ...user, deletedAt: new Date() }])(
+    it.each([null, { ...staff, deletedAt: new Date() }])(
         '存在しない・削除済みユーザーを拒否する',
         async (current) => {
             expect(
                 await new ValidateSessionUseCase(
                     userRepository({ findById: async () => current }),
-                ).execute(user),
-            ).toMatchObject({ success: false, status: 401 });
+                ).execute(user.id),
+            ).toEqual({ success: false, status: 401, error: 'Unauthorized' });
         },
     );
-    it('所属のない一般ユーザーを拒否する', async () => {
+    it.each([
+        user,
+        { ...user, departmentId: null },
+        { ...user, role: 'unknown' },
+    ])('承認前・未知のロールを拒否する (%#)', async (current) => {
+        expect(
+            await new ValidateSessionUseCase(
+                userRepository({ findById: async () => current }),
+            ).execute(user.id),
+        ).toEqual({
+            success: false,
+            status: 403,
+            error: PENDING_APPROVAL_MESSAGE,
+        });
+    });
+    it('所属のない部署スタッフを拒否する', async () => {
         expect(
             await new ValidateSessionUseCase(
                 userRepository({
-                    findById: async () => ({ ...user, departmentId: null }),
+                    findById: async () => ({ ...staff, departmentId: null }),
                 }),
-            ).execute(user),
-        ).toMatchObject({ success: false, status: 403 });
+            ).execute(user.id),
+        ).toEqual({
+            success: false,
+            status: 403,
+            error: DEPARTMENT_REQUIRED_MESSAGE,
+        });
     });
     it('管理者は所属なしで利用できる', async () => {
         expect(
@@ -42,8 +79,11 @@ describe('ValidateSessionUseCase', () => {
                         departmentId: null,
                     }),
                 }),
-            ).execute(user),
-        ).toMatchObject({ success: true });
+            ).execute(user.id),
+        ).toMatchObject({
+            success: true,
+            data: { role: 'admin', departmentId: null },
+        });
     });
     it('DB例外時は認証を通さない', async () => {
         expect(
@@ -53,28 +93,7 @@ describe('ValidateSessionUseCase', () => {
                         throw new Error('offline');
                     },
                 }),
-            ).execute(user),
+            ).execute(user.id),
         ).toMatchObject({ success: false, status: 503 });
-    });
-    it.each([undefined, 0])(
-        '復元後は削除前のトークンを拒否する (%s)',
-        async (sessionVersion) => {
-            expect(
-                await new ValidateSessionUseCase(
-                    userRepository({
-                        findById: async () => ({ ...user, sessionVersion: 1 }),
-                    }),
-                ).execute({ ...user, sessionVersion }),
-            ).toMatchObject({ success: false, status: 401 });
-        },
-    );
-    it('復元後に再ログインしたトークンを受け入れる', async () => {
-        expect(
-            await new ValidateSessionUseCase(
-                userRepository({
-                    findById: async () => ({ ...user, sessionVersion: 1 }),
-                }),
-            ).execute({ ...user, sessionVersion: 1 }),
-        ).toMatchObject({ success: true });
     });
 });

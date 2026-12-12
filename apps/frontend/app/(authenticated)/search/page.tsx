@@ -1,5 +1,6 @@
 'use client';
 
+import { isStaffRole } from '@backend/src/infrastructure/validators/rolePolicy';
 import type { SearchResultData } from '@backend/src/use-cases/search/ISearchUseCase';
 import { useAuthContext } from '@frontend/app/(authenticated)/auth-context';
 import { client } from '@frontend/app/utils/client';
@@ -69,7 +70,7 @@ function SearchPageContent() {
     const pathname = usePathname() ?? '/search';
     const { role, userEventId } = useAuthContext();
 
-    const isPrivileged = role === 'admin';
+    const isPrivileged = isStaffRole(role);
     const queryParam = searchParams?.get('q') ?? '';
     const adminEventId = searchParams?.get('event_id') ?? null;
     const resolvedEventId = isPrivileged ? adminEventId : userEventId;

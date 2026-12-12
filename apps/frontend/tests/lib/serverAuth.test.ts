@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+
 jest.mock('next/headers', () => ({ cookies: jest.fn() }));
 jest.mock('@frontend/app/lib/backendFetch', () => ({
     fetchFromBackend: jest.fn(),
@@ -13,7 +14,7 @@ const me = {
     id: 'user-1',
     name: 'スタッフ',
     email: 'staff@test.com',
-    role: 'user',
+    role: 'staff',
     departmentId: 'dept-2',
 };
 function jwt(payload: object) {
@@ -29,21 +30,30 @@ beforeEach(() => {
     jest.resetAllMocks();
 });
 describe('現在のロールと所属を使った認証情報', () => {
-    it('古い管理者トークンでも現在の一般ユーザー権限と部署を使う', async () => {
-        const auth = jwt({ ...me, role: 'admin', departmentId: 'dept-1' });
+    it('古い管理者トークンでも現在の部署スタッフ権限と部署を使う', async () => {
+        const auth = 'opaque-session';
         setCookies({ auth_token: auth });
         mockFetch.mockResolvedValue(new Response(JSON.stringify(me)));
         const result = await resolveAuth('event-1');
-        expect(result.role).toBe('user');
+        expect(result.role).toBe('staff');
         expect(result.user?.departmentId).toBe('dept-2');
-        expect(result.eventId).toBeNull();
+        expect(result.eventId).toBe('event-1');
+    });
+    it('承認待ちのロールが返っても部署スタッフとして扱わない', async () => {
+        setCookies({ auth_token: 'opaque-session' });
+        mockFetch.mockResolvedValue(
+            new Response(JSON.stringify({ ...me, role: 'user' })),
+        );
+        await expect(resolveAuth('event-1')).rejects.toMatchObject({
+            status: 503,
+        });
     });
     it('削除されたユーザーは有効な古いトークンでも未認証になる', async () => {
         setCookies({ auth_token: jwt({ ...me, role: 'admin' }) });
         mockFetch.mockResolvedValue(new Response('{}', { status: 401 }));
         const result = await resolveAuth();
         expect(result.authToken).toBeNull();
-        expect(result.role).toBe('user');
+        expect(result.role).toBe('viewer');
     });
     it('所属未設定を拒否した場合はログイン済みとして扱わない', async () => {
         setCookies({ auth_token: jwt(me) });
@@ -85,7 +95,7 @@ describe('現在のロールと所属を使った認証情報', () => {
             allowAccessFallback: true,
         });
         expect(result).toMatchObject({
-            role: 'user',
+            role: 'viewer',
             authToken: null,
             eventId: 'event-1',
         });
@@ -98,4 +108,16 @@ describe('現在のロールと所属を使った認証情報', () => {
             resolveAuth(undefined, { allowAccessFallback: true }),
         ).rejects.toMatchObject({ status: 503 });
     });
+});
+
+it('セッション文字列をJWTとしてデコードせずBackendで検証する', async () => {
+    setCookies({ auth_token: 'opaque-session-no-jwt-payload' });
+    mockFetch.mockResolvedValue(new Response(JSON.stringify({ ...me, role: 'admin' })));
+    const result = await resolveAuth('event-1');
+    expect(result.authToken).toBe('opaque-session-no-jwt-payload');
+    expect(result.role).toBe('admin');
+    expect(mockFetch).toHaveBeenCalledWith('/api/auth/me', expect.objectContaining({
+        headers: { Cookie: 'auth_token=opaque-session-no-jwt-payload' },
+        cache: 'no-store',
+    }));
 });
