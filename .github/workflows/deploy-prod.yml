@@ -168,7 +168,7 @@ jobs:
       - name: Setup Bun workspace
         uses: $/.github/actions/setup-bun-project
 
-      - name: Finalize department migration after both applications deploy
+      - name: Finalize contract migrations after both applications deploy
         run: |
           cd apps/backend
           bun run db:migrate
