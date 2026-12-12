@@ -141,6 +141,135 @@ describe('UserRepository', () => {
 
             expect(result).toBeNull();
         });
+
+        it('大文字小文字を区別せずに照合する', async () => {
+            const where = jest.fn().mockReturnValue({
+                limit: jest
+                    .fn()
+                    .mockImplementation(() => Promise.resolve([mockUser])),
+            });
+            const db = {
+                select: jest.fn().mockReturnValue({
+                    from: jest.fn().mockReturnValue({ where }),
+                }),
+            } as unknown as DatabaseClient;
+
+            await new UserRepository(db).findByEmail('Test@Example.COM');
+
+            const query = new CockroachDialect().sqlToQuery(
+                where.mock.calls[0][0] as SQL,
+            );
+            expect(query.sql).toMatch(/lower\(("users"\.)?"email"\) =/);
+            expect(query.params).toEqual(['test@example.com']);
+        });
+    });
+
+    describe('ensureCredentialAccount', () => {
+        function credentialChain(
+            rows: {
+                email: string;
+                password: string;
+                credentialPassword: string | null;
+            }[],
+        ) {
+            const where = jest.fn().mockReturnValue({
+                limit: jest.fn().mockImplementation(() => Promise.resolve(rows)),
+            });
+            const execute = jest
+                .fn()
+                .mockImplementation(() => Promise.resolve([]));
+            const transaction = jest
+                .fn<
+                    (
+                        callback: (tx: { execute: typeof execute }) => Promise<void>,
+                    ) => Promise<void>
+                >()
+                .mockImplementation((callback) => callback({ execute }));
+            const db = {
+                select: jest.fn().mockReturnValue({
+                    from: jest.fn().mockReturnValue({
+                        leftJoin: jest.fn().mockReturnValue({ where }),
+                    }),
+                }),
+                transaction,
+            } as unknown as DatabaseClient;
+            return { db, where, execute, transaction };
+        }
+
+        it('同期済みなら読み取りだけで終える', async () => {
+            const { db, where, transaction } = credentialChain([
+                {
+                    email: 'test@example.com',
+                    password: 'hash',
+                    credentialPassword: 'hash',
+                },
+            ]);
+
+            await new UserRepository(db).ensureCredentialAccount(
+                'TEST@example.com',
+            );
+
+            expect(transaction).not.toHaveBeenCalled();
+            const query = new CockroachDialect().sqlToQuery(
+                where.mock.calls[0][0] as SQL,
+            );
+            expect(query.sql).toMatch(/lower\(("users"\.)?"email"\) =/);
+            expect(query.sql).toContain('"deleted_at" is null');
+            expect(query.params).toContain('test@example.com');
+        });
+
+        it('該当する利用者がいなければ何も書き込まない', async () => {
+            const { db, transaction } = credentialChain([]);
+
+            await new UserRepository(db).ensureCredentialAccount(
+                'missing@example.com',
+            );
+
+            expect(transaction).not.toHaveBeenCalled();
+        });
+
+        it.each([
+            [
+                '大文字を含むメールアドレス',
+                {
+                    email: 'Test@Example.com',
+                    password: 'hash',
+                    credentialPassword: 'hash',
+                },
+            ],
+            [
+                '資格情報の未作成',
+                {
+                    email: 'test@example.com',
+                    password: 'hash',
+                    credentialPassword: null,
+                },
+            ],
+            [
+                '旧Workerでのパスワード変更',
+                {
+                    email: 'test@example.com',
+                    password: 'new-hash',
+                    credentialPassword: 'old-hash',
+                },
+            ],
+        ])('%sは小文字化と資格情報の同期を行う', async (_, row) => {
+            const { db, execute, transaction } = credentialChain([row]);
+
+            await new UserRepository(db).ensureCredentialAccount(
+                'Test@Example.com',
+            );
+
+            expect(transaction).toHaveBeenCalledTimes(1);
+            expect(execute).toHaveBeenCalledTimes(2);
+            const [normalize, upsert] = execute.mock.calls.map(([statement]) =>
+                new CockroachDialect().sqlToQuery(statement as SQL),
+            );
+            expect(normalize.sql).toContain('SET email = lower(email)');
+            expect(normalize.params).toEqual(['test@example.com']);
+            expect(upsert.sql).toContain('ON CONFLICT (provider_id, account_id)');
+            expect(upsert.params).toEqual(['test@example.com']);
+        });
     });
 
     describe('create', () => {
