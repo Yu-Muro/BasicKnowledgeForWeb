@@ -1,4 +1,5 @@
 // src/db/schema.ts
+import { sql } from 'drizzle-orm';
 import {
     boolean,
     cockroachTable,
@@ -14,22 +15,29 @@ import {
     varchar,
 } from 'drizzle-orm/cockroach-core';
 
-export const users = cockroachTable('users', {
-    id: uuid('id').primaryKey().defaultRandom(),
-    name: varchar('name', { length: 255 }).notNull(),
-    email: varchar('email', { length: 255 }).notNull().unique(),
-    password: text('password').notNull().default(''),
-    role: varchar('role', { length: 50 }).notNull().default('user'),
-    departmentId: uuid('department_id').references(() => departments.id, {
-        onDelete: 'restrict',
-    }),
-    createdAt: timestamp('created_at').defaultNow(),
-    updatedAt: timestamp('updated_at').defaultNow(),
-    deletedAt: timestamp('deleted_at'),
-    sessionVersion: int4('session_version').notNull().default(0),
-    emailVerified: boolean('email_verified').notNull().default(false),
-    image: text('image'),
-});
+export const users = cockroachTable(
+    'users',
+    {
+        id: uuid('id').primaryKey().defaultRandom(),
+        name: varchar('name', { length: 255 }).notNull(),
+        email: varchar('email', { length: 255 }).notNull().unique(),
+        password: text('password').notNull().default(''),
+        role: varchar('role', { length: 50 }).notNull().default('user'),
+        departmentId: uuid('department_id').references(() => departments.id, {
+            onDelete: 'restrict',
+        }),
+        createdAt: timestamp('created_at').defaultNow(),
+        updatedAt: timestamp('updated_at').defaultNow(),
+        deletedAt: timestamp('deleted_at'),
+        sessionVersion: int4('session_version').notNull().default(0),
+        emailVerified: boolean('email_verified').notNull().default(false),
+        image: text('image'),
+    },
+    // 大文字小文字だけが異なるアドレスを、旧Workerの登録も含めて拒否する。
+    (table) => [
+        uniqueIndex('users_email_lower_idx').on(sql`lower(${table.email})`),
+    ],
+);
 
 export const authSessions = cockroachTable(
     'auth_sessions',

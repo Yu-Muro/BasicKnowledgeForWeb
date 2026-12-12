@@ -51,10 +51,6 @@ ALTER TABLE "auth_sessions" ADD CONSTRAINT "auth_sessions_user_id_users_id_fkey"
 CREATE INDEX "auth_accounts_user_id_idx" ON "auth_accounts" ("user_id");--> statement-breakpoint
 CREATE INDEX "auth_sessions_user_id_idx" ON "auth_sessions" ("user_id");--> statement-breakpoint
 CREATE INDEX "auth_verifications_identifier_idx" ON "auth_verifications" ("identifier");--> statement-breakpoint
--- Better Auth normalizes email addresses. Existing case collisions fail the
--- migration instead of silently linking two distinct accounts.
-UPDATE "users" SET "email" = lower("email") WHERE "email" <> lower("email");
---> statement-breakpoint
 INSERT INTO "auth_accounts" ("user_id", "account_id", "provider_id", "password")
 SELECT "id", "id"::string, 'credential', "password" FROM "users" WHERE "deleted_at" IS NULL
 ON CONFLICT ("provider_id", "account_id") DO NOTHING;
