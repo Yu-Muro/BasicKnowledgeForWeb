@@ -1,6 +1,7 @@
 import type { Env } from '@backend/src/db/connection';
 import type { IShopItemRepository } from '@backend/src/infrastructure/repositories/shop-item/IShopItemRepository';
 import { ShopItemRepository } from '@backend/src/infrastructure/repositories/shop-item/ShopItemRepository';
+import { STAFF_ROLES } from '@backend/src/infrastructure/validators/rolePolicy';
 import {
     createShopItem,
     deleteShopItem,
@@ -28,7 +29,6 @@ export function createShopItemRoutes(
     ) => new ShopItemRepository(database()),
 ) {
     const app = new Hono<{ Bindings: Env; Variables: ContentEditVariables }>();
-    const EDITOR_ROLES = ['admin', 'user'];
 
     app.get('/shop-items', contentAccessMiddleware, async (c) => {
         const repository = repositoryFactory(c.env, c.get('databaseClient'));
@@ -40,7 +40,7 @@ export function createShopItemRoutes(
         '/shop-items',
         authMiddleware,
         contentEditMiddleware,
-        roleGuard(EDITOR_ROLES),
+        roleGuard(STAFF_ROLES),
         async (c) => {
             const repository = repositoryFactory(
                 c.env,
@@ -58,7 +58,7 @@ export function createShopItemRoutes(
         '/shop-items/:id',
         authMiddleware,
         contentEditMiddleware,
-        roleGuard(EDITOR_ROLES),
+        roleGuard(STAFF_ROLES),
         async (c) => {
             const repository = repositoryFactory(
                 c.env,
@@ -76,7 +76,7 @@ export function createShopItemRoutes(
         '/shop-items/:id',
         authMiddleware,
         contentEditMiddleware,
-        roleGuard(EDITOR_ROLES),
+        roleGuard(STAFF_ROLES),
         async (c) => {
             const repository = repositoryFactory(
                 c.env,
@@ -91,7 +91,7 @@ export function createShopItemRoutes(
         '/shop-items/upload',
         authMiddleware,
         contentEditMiddleware,
-        roleGuard(EDITOR_ROLES),
+        roleGuard(STAFF_ROLES),
         async (c) => {
             const useCase = new UploadShopItemImageUseCase(
                 c.env.SHOP_ITEM_ASSET_BUCKET,

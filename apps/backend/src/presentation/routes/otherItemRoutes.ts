@@ -1,6 +1,7 @@
 import type { Env } from '@backend/src/db/connection';
 import type { IOtherItemRepository } from '@backend/src/infrastructure/repositories/other-item/IOtherItemRepository';
 import { OtherItemRepository } from '@backend/src/infrastructure/repositories/other-item/OtherItemRepository';
+import { STAFF_ROLES } from '@backend/src/infrastructure/validators/rolePolicy';
 import {
     createOtherItem,
     deleteOtherItem,
@@ -28,7 +29,6 @@ export function createOtherItemRoutes(
     ) => new OtherItemRepository(database()),
 ) {
     const app = new Hono<{ Bindings: Env; Variables: ContentEditVariables }>();
-    const EDITOR_ROLES = ['admin', 'user'];
 
     app.get('/others', contentAccessMiddleware, async (c) => {
         const repository = repositoryFactory(c.env, c.get('databaseClient'));
@@ -40,7 +40,7 @@ export function createOtherItemRoutes(
         '/others',
         authMiddleware,
         contentEditMiddleware,
-        roleGuard(EDITOR_ROLES),
+        roleGuard(STAFF_ROLES),
         async (c) => {
             const repository = repositoryFactory(
                 c.env,
@@ -58,7 +58,7 @@ export function createOtherItemRoutes(
         '/others/:id',
         authMiddleware,
         contentEditMiddleware,
-        roleGuard(EDITOR_ROLES),
+        roleGuard(STAFF_ROLES),
         async (c) => {
             const repository = repositoryFactory(
                 c.env,
@@ -76,7 +76,7 @@ export function createOtherItemRoutes(
         '/others/:id',
         authMiddleware,
         contentEditMiddleware,
-        roleGuard(EDITOR_ROLES),
+        roleGuard(STAFF_ROLES),
         async (c) => {
             const repository = repositoryFactory(
                 c.env,
@@ -91,7 +91,7 @@ export function createOtherItemRoutes(
         '/others/upload',
         authMiddleware,
         contentEditMiddleware,
-        roleGuard(EDITOR_ROLES),
+        roleGuard(STAFF_ROLES),
         async (c) => {
             const useCase = new UploadOtherItemImageUseCase(
                 c.env.SHOP_ITEM_ASSET_BUCKET,

@@ -1,4 +1,5 @@
 import type { IAuthenticationRepository } from '../../infrastructure/repositories/auth/IAuthenticationRepository';
+import { ACCOUNT_RESTRICTION_MESSAGES } from '../../infrastructure/validators/rolePolicy';
 import type { ILoginUseCase, LoginInput, LoginResult } from './ILoginUseCase';
 
 export class LoginUseCase implements ILoginUseCase {
@@ -18,7 +19,10 @@ export class LoginUseCase implements ILoginUseCase {
                         error: 'ログイン処理中にエラーが発生しました',
                     };
                 }
-                const body = (await response.json()) as { message?: string };
+                // 4xxの本文が壊れていても利用者の誤りを障害として扱わない。
+                const { message = '' } = (await response
+                    .json()
+                    .catch(() => ({}))) as { message?: string };
                 return {
                     success: false,
                     status:
@@ -30,9 +34,9 @@ export class LoginUseCase implements ILoginUseCase {
                     error:
                         response.status === 429
                             ? '試行回数が多すぎます。しばらくしてから再試行してください'
-                            : body.message ===
-                                '所属部署が未設定です。管理者に設定を依頼してください'
-                              ? body.message
+                            : response.status === 403 &&
+                                ACCOUNT_RESTRICTION_MESSAGES.includes(message)
+                              ? message
                               : 'メールアドレスまたはパスワードが正しくありません',
                 };
             }

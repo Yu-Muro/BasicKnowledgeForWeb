@@ -3,6 +3,7 @@ import {
     createAccessCodeSchema,
     verifyAccessCodeSchema,
 } from '@backend/src/infrastructure/validators/accessCodeValidator';
+import { isStaffRole } from '@backend/src/infrastructure/validators/rolePolicy';
 import type { ICreateAccessCodeUseCase } from '@backend/src/use-cases/access-code/ICreateAccessCodeUseCase';
 import type { IDeleteAccessCodeUseCase } from '@backend/src/use-cases/access-code/IDeleteAccessCodeUseCase';
 import type { IGetAccessCodesUseCase } from '@backend/src/use-cases/access-code/IGetAccessCodesUseCase';
@@ -53,7 +54,7 @@ export async function getAccessCode(
 ) {
     const id = c.req.param('id') ?? '';
     if (
-        !['admin', 'user'].includes(c.get('user')?.role ?? '') &&
+        !isStaffRole(c.get('user')?.role) &&
         id.toLowerCase() !== c.req.header('x-event-id')?.toLowerCase()
     )
         return c.json({ error: 'Forbidden' }, 403);

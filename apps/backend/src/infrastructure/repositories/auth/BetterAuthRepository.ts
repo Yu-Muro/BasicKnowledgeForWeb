@@ -11,6 +11,7 @@ import {
     users,
 } from '../../../db/schema';
 import { MAX_PASSWORD_LENGTH } from '../../validators/passwordPolicy';
+import { accountAccessError } from '../../validators/rolePolicy';
 import { UserRepository } from '../user/UserRepository';
 import type { IAuthenticationRepository } from './IAuthenticationRepository';
 
@@ -73,18 +74,19 @@ export function createBetterAuth(
             session: {
                 create: {
                     before: async (session) => {
-                        const user = await new UserRepository(db).findById(
-                            session.userId,
+                        const denied = accountAccessError(
+                            await new UserRepository(db).findById(
+                                session.userId,
+                            ),
                         );
-                        if (!user || user.deletedAt)
+                        if (denied?.status === 401)
                             throw new APIError('UNAUTHORIZED', {
                                 message:
                                     'メールアドレスまたはパスワードが正しくありません',
                             });
-                        if (user.role !== 'admin' && !user.departmentId)
+                        if (denied)
                             throw new APIError('FORBIDDEN', {
-                                message:
-                                    '所属部署が未設定です。管理者に設定を依頼してください',
+                                message: denied.error,
                             });
                     },
                 },

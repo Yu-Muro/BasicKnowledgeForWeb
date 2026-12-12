@@ -17,6 +17,7 @@ import {
 import { BetterAuthRepository } from '../src/infrastructure/repositories/auth/BetterAuthRepository';
 import { DepartmentRepository } from '../src/infrastructure/repositories/departments/DepartmentRepository';
 import { UserRepository } from '../src/infrastructure/repositories/user/UserRepository';
+import { PENDING_APPROVAL_MESSAGE } from '../src/infrastructure/validators/rolePolicy';
 import { contentAccessMiddleware } from '../src/presentation/middleware/contentAccessMiddleware';
 import type { AuthVariables } from '../src/presentation/middleware/authMiddleware';
 import type { DatabaseClient } from '../src/presentation/routes/requestDatabase';
@@ -207,7 +208,7 @@ try {
     const updated = await login('updated-password-123');
     assert.equal(updated.status, 200);
     const active = cookies(updated);
-    await repo.updateRole(userId, 'user', departmentId);
+    await repo.updateRole(userId, 'staff', departmentId);
     assert.equal((await request('/api/users', 'GET', active)).status, 403);
     assert.equal((await request('/api/timetable', 'GET', active)).status, 200);
     const me = await request('/api/auth/me', 'GET', active);
@@ -271,6 +272,15 @@ try {
     };
     registeredIds.push(newUser.user.id);
     assert.equal(newUser.user.email, registeredEmail);
+    const pendingLogin = await request('/api/auth/login', 'POST', '', {
+        email: registeredEmail,
+        password: boundaryPassword,
+    });
+    assert.equal(pendingLogin.status, 403);
+    assert.deepEqual(await pendingLogin.json(), {
+        error: PENDING_APPROVAL_MESSAGE,
+    });
+    await repo.updateRole(newUser.user.id, 'staff', departmentId);
     const boundaryLogin = await request('/api/auth/login', 'POST', '', {
         email: registeredEmail.toUpperCase(),
         password: boundaryPassword,
@@ -337,7 +347,7 @@ try {
             limited = true;
     assert.ok(limited, 'DBレート制限で429を返す');
     console.log(
-        'Better Auth: bcrypt移行・メール小文字化・新規登録・旧JWT拒否・ログアウト・全セッション失効・部署/RBAC・削除・会期アクセス・CSRF・DBレート制限を確認しました',
+        'Better Auth: bcrypt移行・メール小文字化・新規登録と承認・旧JWT拒否・ログアウト・全セッション失効・部署/RBAC・削除・会期アクセス・CSRF・DBレート制限を確認しました',
     );
 } finally {
     for (const id of [userId, ...registeredIds]) {

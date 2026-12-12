@@ -3,6 +3,7 @@ import { DepartmentRepository } from '@backend/src/infrastructure/repositories/d
 import type { IDepartmentRepository } from '@backend/src/infrastructure/repositories/departments/IDepartmentRepository';
 import type { IUserRepository } from '@backend/src/infrastructure/repositories/user/IUserRepository';
 import { UserRepository } from '@backend/src/infrastructure/repositories/user/UserRepository';
+import { ADMIN_ROLES } from '@backend/src/infrastructure/validators/rolePolicy';
 import {
     createUser,
     deleteUser,
@@ -36,18 +37,23 @@ export function createUserRoutes(
     return (
         new Hono<{ Bindings: Env }>()
             // GET /api/users - ユーザー一覧取得（admin のみ）
-            .get('/users', authMiddleware, roleGuard(['admin']), async (c) => {
-                const repository = repositoryFactory(
-                    c.env,
-                    c.get('databaseClient'),
-                );
-                const useCase = new GetUsersUseCase(repository);
-                return getUsers(c, useCase);
-            })
+            .get(
+                '/users',
+                authMiddleware,
+                roleGuard(ADMIN_ROLES),
+                async (c) => {
+                    const repository = repositoryFactory(
+                        c.env,
+                        c.get('databaseClient'),
+                    );
+                    const useCase = new GetUsersUseCase(repository);
+                    return getUsers(c, useCase);
+                },
+            )
             .get(
                 '/users/deleted',
                 authMiddleware,
-                roleGuard(['admin']),
+                roleGuard(ADMIN_ROLES),
                 async (c) =>
                     getUsers(
                         c,
@@ -60,7 +66,7 @@ export function createUserRoutes(
             .post(
                 '/users/:id/restore',
                 authMiddleware,
-                roleGuard(['admin']),
+                roleGuard(ADMIN_ROLES),
                 departmentWriteMiddleware,
                 async (c) =>
                     restoreUser(
@@ -74,7 +80,7 @@ export function createUserRoutes(
             .delete(
                 '/users/:id',
                 authMiddleware,
-                roleGuard(['admin']),
+                roleGuard(ADMIN_ROLES),
                 departmentWriteMiddleware,
                 async (c) =>
                     deleteUser(
@@ -87,7 +93,7 @@ export function createUserRoutes(
             .put(
                 '/users/:id/department',
                 authMiddleware,
-                roleGuard(['admin']),
+                roleGuard(ADMIN_ROLES),
                 departmentWriteMiddleware,
                 async (c) =>
                     updateUserDepartment(
@@ -126,7 +132,7 @@ export function createUserRoutes(
             .put(
                 '/users/:id/role',
                 authMiddleware,
-                roleGuard(['admin']),
+                roleGuard(ADMIN_ROLES),
                 departmentWriteMiddleware,
                 async (c) => {
                     const repository = repositoryFactory(

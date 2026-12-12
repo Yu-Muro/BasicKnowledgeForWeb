@@ -1,6 +1,7 @@
 import type { Env } from '@backend/src/db/connection';
 import type { IProgramRepository } from '@backend/src/infrastructure/repositories/program/IProgramRepository';
 import { ProgramRepository } from '@backend/src/infrastructure/repositories/program/ProgramRepository';
+import { STAFF_ROLES } from '@backend/src/infrastructure/validators/rolePolicy';
 import {
     createProgram,
     deleteProgram,
@@ -28,7 +29,6 @@ export function createProgramRoutes(
     ) => new ProgramRepository(database()),
 ) {
     const app = new Hono<{ Bindings: Env; Variables: ContentEditVariables }>();
-    const EDITOR_ROLES = ['admin', 'user'];
 
     app.get('/programs', contentAccessMiddleware, async (c) => {
         const repository = repositoryFactory(c.env, c.get('databaseClient'));
@@ -40,7 +40,7 @@ export function createProgramRoutes(
         '/programs',
         authMiddleware,
         contentEditMiddleware,
-        roleGuard(EDITOR_ROLES),
+        roleGuard(STAFF_ROLES),
         async (c) => {
             const repository = repositoryFactory(
                 c.env,
@@ -58,7 +58,7 @@ export function createProgramRoutes(
         '/programs/:id',
         authMiddleware,
         contentEditMiddleware,
-        roleGuard(EDITOR_ROLES),
+        roleGuard(STAFF_ROLES),
         async (c) => {
             const repository = repositoryFactory(
                 c.env,
@@ -76,7 +76,7 @@ export function createProgramRoutes(
         '/programs/:id',
         authMiddleware,
         contentEditMiddleware,
-        roleGuard(EDITOR_ROLES),
+        roleGuard(STAFF_ROLES),
         async (c) => {
             const repository = repositoryFactory(
                 c.env,
@@ -91,7 +91,7 @@ export function createProgramRoutes(
         '/programs/upload',
         authMiddleware,
         contentEditMiddleware,
-        roleGuard(EDITOR_ROLES),
+        roleGuard(STAFF_ROLES),
         async (c) => {
             const useCase = new UploadProgramImageUseCase(
                 c.env.SHOP_ITEM_ASSET_BUCKET,

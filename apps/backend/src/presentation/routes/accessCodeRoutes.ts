@@ -2,6 +2,10 @@ import type { Env } from '@backend/src/db/connection';
 import { AccessCodeRepository } from '@backend/src/infrastructure/repositories/access-code/AccessCodeRepository';
 import type { IAccessCodeRepository } from '@backend/src/infrastructure/repositories/access-code/IAccessCodeRepository';
 import {
+    ADMIN_ROLES,
+    STAFF_ROLES,
+} from '@backend/src/infrastructure/validators/rolePolicy';
+import {
     createAccessCode,
     deleteAccessCode,
     getAccessCode,
@@ -24,8 +28,6 @@ import { roleGuard } from '../middleware/roleGuard';
 import { publicAuthRateLimitGuard } from './publicAuthRateLimitGuard';
 import type { RepositoryFactory } from './requestDatabase';
 
-const ADMIN_ROLES = ['admin'];
-
 export function createAccessCodeRoutes(
     repositoryFactory: RepositoryFactory<IAccessCodeRepository> = (
         _env,
@@ -38,7 +40,7 @@ export function createAccessCodeRoutes(
             .get(
                 '/events',
                 authMiddleware,
-                roleGuard(['admin', 'user']),
+                roleGuard(STAFF_ROLES),
                 async (c) => {
                     const repository = repositoryFactory(
                         c.env,
@@ -47,7 +49,7 @@ export function createAccessCodeRoutes(
                     return getEvents(c, new GetAccessCodesUseCase(repository));
                 },
             )
-            // GET /api/access-codes/:id — contentAccessMiddleware（user: access_token、admin/dev: auth_token）
+            // GET /api/access-codes/:id — contentAccessMiddleware（閲覧者: access_token、管理者・部署スタッフ: auth_token）
             .get('/access-codes/:id', contentAccessMiddleware, async (c) => {
                 const repository = repositoryFactory(
                     c.env,

@@ -1,25 +1,18 @@
 import type { IUserRepository } from '@backend/src/infrastructure/repositories/user/IUserRepository';
+import { accountAccessError } from '@backend/src/infrastructure/validators/rolePolicy';
 import type {
     IValidateSessionUseCase,
     SessionResult,
-    SessionUser,
 } from './IValidateSessionUseCase';
-import { sessionUserError } from './sessionUserError';
 export class ValidateSessionUseCase implements IValidateSessionUseCase {
     constructor(private readonly users: IUserRepository) {}
-    async execute(claims: SessionUser): Promise<SessionResult> {
+    async execute(userId: string): Promise<SessionResult> {
         try {
-            const user = await this.users.findById(claims.id);
-            const error = sessionUserError(user);
-            if (error) return { success: false, ...error };
+            const user = await this.users.findById(userId);
             if (!user)
                 return { success: false, error: 'Unauthorized', status: 401 };
-            if ((claims.sessionVersion ?? 0) !== user.sessionVersion)
-                return {
-                    success: false,
-                    error: '再ログインしてください',
-                    status: 401,
-                };
+            const error = accountAccessError(user);
+            if (error) return { success: false, ...error };
             return {
                 success: true,
                 data: {

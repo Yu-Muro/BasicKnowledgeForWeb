@@ -1,6 +1,7 @@
 import type { Env } from '@backend/src/db/connection';
 import { DepartmentRepository } from '@backend/src/infrastructure/repositories/departments/DepartmentRepository';
 import type { IDepartmentRepository } from '@backend/src/infrastructure/repositories/departments/IDepartmentRepository';
+import { ADMIN_ROLES } from '@backend/src/infrastructure/validators/rolePolicy';
 import {
     createDepartment,
     deleteDepartment,
@@ -25,7 +26,6 @@ export function createDepartmentRoutes(
     ) => new DepartmentRepository(database()),
 ) {
     const app = new Hono<{ Bindings: Env; Variables: ContentEditVariables }>();
-    const ADMIN_ROLES = ['admin'];
 
     app.get('/departments', async (c) => {
         const repository = repositoryFactory(c.env, c.get('databaseClient'));

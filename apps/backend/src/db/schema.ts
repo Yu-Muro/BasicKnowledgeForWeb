@@ -22,6 +22,7 @@ export const users = cockroachTable(
         name: varchar('name', { length: 255 }).notNull(),
         email: varchar('email', { length: 255 }).notNull().unique(),
         password: text('password').notNull().default(''),
+        // user: 承認待ち、staff: 部署スタッフ、admin: 管理者（rolePolicy.ts）
         role: varchar('role', { length: 50 }).notNull().default('user'),
         departmentId: uuid('department_id').references(() => departments.id, {
             onDelete: 'restrict',
