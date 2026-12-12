@@ -126,6 +126,8 @@ try {
     });
     const first = await login();
     assert.equal(first.status, 200, await first.clone().text());
+    // 旧Workerが保存した大文字混じりのアドレスはログイン時に小文字へ揃える。
+    assert.equal((await repo.findById(userId))?.email, email);
     const secureAuth = new BetterAuthRepository(db, {
         secret: env.BETTER_AUTH_SECRET,
         baseURL: 'https://dev.reitaisai.info',
@@ -270,10 +272,10 @@ try {
     registeredIds.push(newUser.user.id);
     assert.equal(newUser.user.email, registeredEmail);
     const boundaryLogin = await request('/api/auth/login', 'POST', '', {
-        email: registeredEmail,
+        email: registeredEmail.toUpperCase(),
         password: boundaryPassword,
     });
-    assert.equal(boundaryLogin.status, 200);
+    assert.equal(boundaryLogin.status, 200, await boundaryLogin.clone().text());
     const boundaryCookie = cookies(boundaryLogin);
     const rejectedChange = await request(
         '/api/auth/password',
@@ -335,7 +337,7 @@ try {
             limited = true;
     assert.ok(limited, 'DBレート制限で429を返す');
     console.log(
-        'Better Auth: bcrypt移行・新規登録・旧JWT拒否・ログアウト・全セッション失効・部署/RBAC・削除・会期アクセス・CSRF・DBレート制限を確認しました',
+        'Better Auth: bcrypt移行・メール小文字化・新規登録・旧JWT拒否・ログアウト・全セッション失効・部署/RBAC・削除・会期アクセス・CSRF・DBレート制限を確認しました',
     );
 } finally {
     for (const id of [userId, ...registeredIds]) {

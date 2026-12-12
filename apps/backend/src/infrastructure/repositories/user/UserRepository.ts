@@ -35,11 +35,12 @@ export class UserRepository implements IUserRepository {
         return user ?? null;
     }
 
+    /** 旧Workerが保存した大文字混在のアドレスも、users_email_lower_idx で同一視する。 */
     async findByEmail(email: string): Promise<User | null> {
         const [user] = await this.db
             .select()
             .from(users)
-            .where(eq(users.email, email))
+            .where(sql`lower(${users.email}) = ${email.toLowerCase()}`)
             .limit(1);
         return user ?? null;
     }
@@ -57,22 +58,54 @@ export class UserRepository implements IUserRepository {
         });
     }
 
-    // Reconcile credentials written by the previous Worker during a rolling deployment.
+    /**
+     * 段階移行中に旧Workerが書いた登録・パスワード変更をBetter Authの資格情報へ反映する。
+     * 同期済みなら読み取りだけで終え、失敗が続くログイン試行でも行を書き換えない。
+     */
     async ensureCredentialAccount(email: string): Promise<void> {
+        const normalized = email.toLowerCase();
+        const [current] = await this.db
+            .select({
+                email: users.email,
+                password: users.password,
+                credentialPassword: authAccounts.password,
+            })
+            .from(users)
+            .leftJoin(
+                authAccounts,
+                and(
+                    eq(authAccounts.userId, users.id),
+                    eq(authAccounts.providerId, 'credential'),
+                    eq(authAccounts.accountId, sql`${users.id}::string`),
+                ),
+            )
+            .where(
+                and(
+                    sql`lower(${users.email}) = ${normalized}`,
+                    isNull(users.deletedAt),
+                ),
+            )
+            .limit(1);
+        if (
+            !current ||
+            (current.email === normalized &&
+                current.credentialPassword === current.password)
+        )
+            return;
         await this.db.transaction(async (tx) => {
-            // The previous Worker may have registered mixed-case email addresses.
+            // Better Authは小文字化したアドレスで完全一致検索する。
             await tx.execute(sql`
                 UPDATE users SET email = lower(email)
-                WHERE lower(email) = ${email.toLowerCase()} AND email <> lower(email)
+                WHERE lower(email) = ${normalized} AND email <> lower(email)
             `);
             await tx.execute(sql`
-            INSERT INTO auth_accounts (user_id, account_id, provider_id, password)
-            SELECT id, id::string, 'credential', password FROM users
-            WHERE email = ${email.toLowerCase()} AND deleted_at IS NULL
-            ON CONFLICT (provider_id, account_id) DO UPDATE SET password = excluded.password,
-                updated_at = now()
-            WHERE auth_accounts.password IS DISTINCT FROM excluded.password
-        `);
+                INSERT INTO auth_accounts (user_id, account_id, provider_id, password)
+                SELECT id, id::string, 'credential', password FROM users
+                WHERE email = ${normalized} AND deleted_at IS NULL
+                ON CONFLICT (provider_id, account_id) DO UPDATE SET password = excluded.password,
+                    updated_at = now()
+                WHERE auth_accounts.password IS DISTINCT FROM excluded.password
+            `);
         });
     }
 

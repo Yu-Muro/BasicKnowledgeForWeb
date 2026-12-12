@@ -1,6 +1,6 @@
 import { drizzleAdapter } from '@better-auth/drizzle-adapter';
 import { compare, hash } from 'bcryptjs';
-import { APIError } from 'better-auth/api';
+import { APIError, createAuthMiddleware } from 'better-auth/api';
 import { betterAuth } from 'better-auth/minimal';
 import type { createDatabaseClient } from '../../../db/connection';
 import {
@@ -59,6 +59,16 @@ export function createBetterAuth(
             cookieCache: { enabled: false },
         },
         rateLimit: { enabled: true, storage: 'database', window: 60, max: 30 },
+        hooks: {
+            // 旧Worker互換の資格情報同期は、試行制限とOrigin検証を通過した要求だけで行う。
+            before: createAuthMiddleware(async (ctx) => {
+                if (ctx.path !== '/sign-in/email') return;
+                const email: unknown = (ctx.body as { email?: unknown } | null)
+                    ?.email;
+                if (typeof email === 'string')
+                    await new UserRepository(db).ensureCredentialAccount(email);
+            }),
+        },
         databaseHooks: {
             session: {
                 create: {
@@ -99,7 +109,6 @@ export function createBetterAuth(
 }
 
 export class BetterAuthRepository implements IAuthenticationRepository {
-    private readonly users: UserRepository;
     private readonly auth: ReturnType<typeof createBetterAuth>;
     constructor(
         db: Pick<
@@ -113,7 +122,6 @@ export class BetterAuthRepository implements IAuthenticationRepository {
         >,
         private readonly options: { secret: string; baseURL: string },
     ) {
-        this.users = new UserRepository(db);
         this.auth = createBetterAuth(db, options);
     }
     async signIn(
@@ -121,7 +129,6 @@ export class BetterAuthRepository implements IAuthenticationRepository {
         password: string,
         headers: Headers,
     ): Promise<Response> {
-        await this.users.ensureCredentialAccount(email);
         return this.call('sign-in/email', { email, password }, headers);
     }
     async signOut(headers: Headers): Promise<Response> {
