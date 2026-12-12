@@ -29,7 +29,7 @@ description: docs/pages/06-rooms.md をもとに `/rooms` の UI・API・テス�
    - ロール判定で `[+追加]` ボタンや編集 UI を表示。
    - 追加/更新フォームで部署セレクトを提供（pre/day それぞれ）。
 5. **テスト**
-   - Backend Feature: access_token 成功、auth_token(admin) 成功、auth_token(user) 拒否、`x-event-id` 不一致拒否。
+   - Backend Feature: access_token 成功、auth_token(admin・staff) 成功、auth_token(user＝承認待ち) 拒否、`x-event-id` 不一致拒否。
    - Frontend: PC 表示、モバイルカード、admin 編集 UI、user 非表示を確認。
 6. **完了確認**
    ```bash

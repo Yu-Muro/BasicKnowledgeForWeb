@@ -16,7 +16,7 @@ description: "`contentAccessMiddleware` の認可仕様を実装・テストす�
 - ファイル: `apps/backend/src/presentation/middleware/contentAccessMiddleware.ts`
 - 会期JWTの検証: `verify(token, JWT_SECRET, 'HS256')`。`auth_token`はJWTとして検証せず、`createSessionValidation`と`authMiddleware`でDBセッションを確認する。
 - 署名エラー/未設定は `401`。
-- 部署スタッフ（`role=user`）のDBセッションも許可する。所属未設定・削除済み・失効済みは拒否する。
+- 部署スタッフ（`role=staff`）のDBセッションも許可する。承認待ち（`role=user`）・所属未設定は `403`、削除済み・失効済みは拒否する。ロール判定は `rolePolicy.ts` の `isStaffRole` を使う。
 - `access_token` / `auth_token` のどちらかで条件を満たせば `await next()`。
 - 現行実装では middleware 内で `c.set(...)` は行わず、認可判定に集中させる。
 
@@ -30,7 +30,8 @@ description: "`contentAccessMiddleware` の認可仕様を実装・テストす�
    - access_token 正常系: event_id 一致で next() へ進む。
    - access_token event_id 不一致 → 401。
    - auth_token admin → 通過。
-   - auth_token user（部署スタッフ）→ 通過。
+   - auth_token staff（部署スタッフ）→ 通過。
+   - auth_token user（承認待ち）→ 403。
    - いずれも無い/署名不正 → 401。
 2. **フィーチャーテスト**
    - 各 GET コンテンツ API のテストで、`contentAccessMiddleware` 経由の 200/401 ケースを確認。

@@ -28,7 +28,7 @@ description: コンテンツ系 GET API（timetable / rooms / programs / shop-it
    - ルートは `createXxxRoutes(repositoryFactory?)` で DI 可能にして feature test を書きやすくする。
    - `src/index.ts` に各 routes を `app.route('/api', createXxxRoutes());` で登録。
 4. **フィーチャーテスト** (`apps/backend/tests/features/`)
-   - access_token 成功、auth_token(admin) 成功、auth_token(user) 拒否、`x-event-id` 不一致拒否をカバー。
+   - access_token 成功、auth_token(admin・staff) 成功、auth_token(user＝承認待ち) 拒否、`x-event-id` 不一致拒否をカバー。
    - `app.request('/api/<resource>', { headers }, mockEnv)` で JWT_SECRET を渡す。
 5. **単体テスト**
    - Validator / Repository / Use Case / Controller それぞれに happy + error ケースを追加。
