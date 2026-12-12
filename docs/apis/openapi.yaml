@@ -74,7 +74,7 @@ paths:
       tags:
         - Auth
       summary: ログインしてauth_tokenを発行
-      description: ログインしてauth_tokenを発行
+      description: ログインしてauth_tokenを発行する。メールアドレスは大文字・小文字を区別せずに照合する。承認待ち（user）と所属部署未設定の部署スタッフは403で理由を返し、セッションを作らない。
       security: []
       responses:
         '200':
@@ -148,7 +148,7 @@ paths:
       tags:
         - Auth
       summary: ログイン中のユーザー情報を取得
-      description: DB上の現在のロール・部署・削除状態とセッション世代を確認し、id/name/email/role/departmentIdを返す。削除済み・旧世代は401、所属未設定は403、DB確認失敗は503。
+      description: DB上の現在のロール・部署・削除状態とセッション世代を確認し、id/name/email/role/departmentIdを返す。削除済み・旧世代は401、承認待ち・所属未設定は403、DB確認失敗は503。
       security:
         - AuthCookie: []
       responses:
@@ -166,7 +166,7 @@ paths:
           $ref: '#/components/responses/ServiceUnavailable'
         '500':
           $ref: '#/components/responses/ServerError'
-    description: 署名付きDBセッションと現在のユーザー状態を確認し、id/name/email/role/departmentIdを返す。旧JWT・期限切れ・失効済みは401、所属未設定は403、DB確認失敗は503。
+    description: 署名付きDBセッションと現在のユーザー状態を確認し、id/name/email/role/departmentIdを返す。旧JWT・期限切れ・失効済みは401、承認待ち・所属未設定は403、DB確認失敗は503。
   /api/auth/password:
     put:
       operationId: changePassword
@@ -240,7 +240,7 @@ paths:
       tags:
         - Users
       summary: ユーザーを登録
-      description: 公開登録API。存在する部署が必須でroleはuserのみ。削除済みを含むメールの再利用は禁止。passwordを返さない。不正JSON・検証エラーは400。部署統合中は503。
+      description: 公開登録API。存在する部署が必須で、作成するのは承認待ちのuserのみ。管理者がstaffへ変更するまでログインできない。メールは小文字に揃えて保存し、大文字・小文字だけが異なるアドレスも重複とする。削除済みを含むメールの再利用は禁止。passwordを返さない。不正JSON・検証エラーは400。部署統合中は503。
       security: []
       responses:
         '201':
@@ -277,7 +277,7 @@ paths:
       tags:
         - Users
       summary: ユーザーのロールを変更
-      description: adminのみ。userへの変更は有効なdepartmentIdが必須。userからadminへの昇格時は部署未指定なら所属解除。adminの再保存は所属を維持。統合中は503。
+      description: adminのみ。roleはuser（承認待ち）・staff（部署スタッフ）・admin。承認は登録時の部署を確認してuserからstaffへ変更する。user・staffへの変更は有効なdepartmentIdが必須で、departmentIdを送る場合はadminでも有効な部署を指定する。admin以外からadminへの昇格時は部署未指定なら所属解除。adminの再保存は所属を維持。統合中は503。
       security:
         - AuthCookie:
             - admin
@@ -311,7 +311,8 @@ paths:
             schema:
               $ref: '#/components/schemas/UpdateUserRoleInput'
             example:
-              role: admin
+              role: staff
+              departmentId: 11111111-1111-4111-8111-111111111111
   /api/users/deleted:
     get:
       operationId: getDeletedUsers
@@ -410,7 +411,7 @@ paths:
       operationId: restoreUser
       tags: [ Users ]
       summary: 削除済みユーザーを復元
-      description: adminのみ。ID・名前・メール・ロール・パスワードを保持する。一般ユーザーは有効な部署必須、管理者は任意。確認時の世代が一致する削除済み行だけを復元し、世代を加算する。削除前のセッションは復活せず再ログインが必要。
+      description: adminのみ。ID・名前・メール・ロール・パスワードを保持する。管理者以外は有効な部署必須、管理者は任意。確認時の世代が一致する削除済み行だけを復元し、世代を加算する。削除前のセッションは復活せず再ログインが必要。
       security:
         - AuthCookie: [ admin ]
       parameters:
@@ -575,7 +576,7 @@ paths:
         - AuthCookie:
             - admin
         - AuthCookie:
-            - user
+            - staff
       responses:
         '200':
           description: 成功
@@ -639,7 +640,7 @@ paths:
         - AuthCookie:
             - admin
         - AuthCookie:
-            - user
+            - staff
       responses:
         '200':
           description: 成功
@@ -690,7 +691,7 @@ paths:
         - AuthCookie:
             - admin
         - AuthCookie:
-            - user
+            - staff
       responses:
         '201':
           description: 成功
@@ -736,7 +737,7 @@ paths:
         - AuthCookie:
             - admin
         - AuthCookie:
-            - user
+            - staff
       responses:
         '200':
           description: 成功
@@ -780,7 +781,7 @@ paths:
         - AuthCookie:
             - admin
         - AuthCookie:
-            - user
+            - staff
       responses:
         '200':
           description: 成功
@@ -815,7 +816,7 @@ paths:
         - AuthCookie:
             - admin
         - AuthCookie:
-            - user
+            - staff
       responses:
         '200':
           description: 成功
@@ -866,7 +867,7 @@ paths:
         - AuthCookie:
             - admin
         - AuthCookie:
-            - user
+            - staff
       responses:
         '201':
           description: 成功
@@ -915,7 +916,7 @@ paths:
         - AuthCookie:
             - admin
         - AuthCookie:
-            - user
+            - staff
       responses:
         '200':
           description: 成功
@@ -959,7 +960,7 @@ paths:
         - AuthCookie:
             - admin
         - AuthCookie:
-            - user
+            - staff
       responses:
         '200':
           description: 成功
@@ -994,7 +995,7 @@ paths:
         - AuthCookie:
             - admin
         - AuthCookie:
-            - user
+            - staff
       responses:
         '200':
           description: 成功
@@ -1045,7 +1046,7 @@ paths:
         - AuthCookie:
             - admin
         - AuthCookie:
-            - user
+            - staff
       responses:
         '201':
           description: 成功
@@ -1093,7 +1094,7 @@ paths:
         - AuthCookie:
             - admin
         - AuthCookie:
-            - user
+            - staff
       responses:
         '200':
           description: 成功
@@ -1137,7 +1138,7 @@ paths:
         - AuthCookie:
             - admin
         - AuthCookie:
-            - user
+            - staff
       responses:
         '200':
           description: 成功
@@ -1172,7 +1173,7 @@ paths:
         - AuthCookie:
             - admin
         - AuthCookie:
-            - user
+            - staff
       responses:
         '200':
           description: 成功
@@ -1212,7 +1213,7 @@ paths:
         - AuthCookie:
             - admin
         - AuthCookie:
-            - user
+            - staff
       responses:
         '200':
           description: 成功
@@ -1263,7 +1264,7 @@ paths:
         - AuthCookie:
             - admin
         - AuthCookie:
-            - user
+            - staff
       responses:
         '201':
           description: 成功
@@ -1310,7 +1311,7 @@ paths:
         - AuthCookie:
             - admin
         - AuthCookie:
-            - user
+            - staff
       responses:
         '200':
           description: 成功
@@ -1354,7 +1355,7 @@ paths:
         - AuthCookie:
             - admin
         - AuthCookie:
-            - user
+            - staff
       responses:
         '200':
           description: 成功
@@ -1389,7 +1390,7 @@ paths:
         - AuthCookie:
             - admin
         - AuthCookie:
-            - user
+            - staff
       responses:
         '200':
           description: 成功
@@ -1424,12 +1425,8 @@ paths:
       tags:
         - Department
       summary: 部署一覧を取得
-      description: 有効なaccess_tokenとx-event-idのevent_id一致、または有効なauth_tokenのrole=adminで許可。auth_token(user)単独では不可。
-        name昇順。
-      security:
-        - AccessCookie: []
-        - AuthCookie:
-            - admin
+      description: 認証・会期指定不要。全会期共通の部署をname昇順で返す。公開登録画面の部署候補にも使う。
+      security: []
       responses:
         '200':
           description: 成功
@@ -1575,7 +1572,7 @@ paths:
         - AuthCookie:
             - admin
         - AuthCookie:
-            - user
+            - staff
       responses:
         '200':
           description: 成功
@@ -1626,7 +1623,7 @@ paths:
         - AuthCookie:
             - admin
         - AuthCookie:
-            - user
+            - staff
       responses:
         '201':
           description: 成功
@@ -1673,7 +1670,7 @@ paths:
         - AuthCookie:
             - admin
         - AuthCookie:
-            - user
+            - staff
       responses:
         '200':
           description: 成功
@@ -1717,7 +1714,7 @@ paths:
         - AuthCookie:
             - admin
         - AuthCookie:
-            - user
+            - staff
       responses:
         '200':
           description: 成功
@@ -1752,7 +1749,7 @@ paths:
         - AuthCookie:
             - admin
         - AuthCookie:
-            - user
+            - staff
       responses:
         '200':
           description: 成功
@@ -1793,7 +1790,7 @@ paths:
         - AuthCookie:
             - admin
         - AuthCookie:
-            - user
+            - staff
       responses:
         '200':
           description: 成功
@@ -1880,7 +1877,7 @@ paths:
         - AuthCookie:
             - admin
         - AuthCookie:
-            - user
+            - staff
       responses:
         "200":
           description: 会期一覧
@@ -1919,7 +1916,7 @@ components:
       in: cookie
       name: auth_token
       description: Better
-        Authの署名付きDBセッションCookie。有効期限は7日、自動延長とCookieキャッシュは無効。BearerヘッダーではなくCookieで送信する。admin/userはアプリのロールを示す。
+        Authの署名付きDBセッションCookie。有効期限は7日、自動延長とCookieキャッシュは無効。BearerヘッダーではなくCookieで送信する。admin/staffは必要なアプリのロールを示す。承認待ちのuserはセッションを作れない。
     AccessCookie:
       type: apiKey
       in: cookie
@@ -2063,7 +2060,7 @@ components:
         - email
         - password
         - departmentId
-      description: 公開登録で管理者を指定できない。部署の存在はDBで検証する。
+      description: 公開登録で作れるのは承認待ちのuserのみで、staff・adminは指定できない。emailは小文字に揃えて保存する。部署の存在はDBで検証する。
     UpdateUserRoleInput:
       type: object
       properties:
@@ -2071,6 +2068,7 @@ components:
           type: string
           enum:
             - user
+            - staff
             - admin
         departmentId:
           type: string
@@ -2081,7 +2079,9 @@ components:
         - if:
             properties:
               role:
-                const: user
+                enum:
+                  - user
+                  - staff
           then:
             required:
               - departmentId

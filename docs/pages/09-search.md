@@ -6,9 +6,9 @@
 
 ## アクセス制御
 - API は `contentAccessMiddleware` を通過する必要がある。
-- `admin`
+- 管理者・部署スタッフ（`admin`・`staff`）
   - URL の `event_id` で会期を選ぶ
-- `user`
+- アクセスコード利用者
   - `access_token` の `event_id` を使用（URL の `event_id` は使わない）
 
 ## 画面構成

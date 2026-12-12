@@ -6,8 +6,8 @@
 
 ## アクセス制御
 - 閲覧: `contentAccessMiddleware`
-- 編集: `contentEditMiddleware` + `roleGuard(['admin', 'user'])`
-- 編集 API は `auth_token(role=admin または user)` と `x-event-id` が必須
+- 編集: `contentEditMiddleware` + `roleGuard(STAFF_ROLES)`（`admin`・`staff`）
+- 編集 API は `auth_token(role=admin または staff)` と `x-event-id` が必須
 
 ## 画面構成
 - アクセスコード利用者

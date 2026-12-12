@@ -459,19 +459,20 @@ JWT ベース認証を採用しており、トークンは 2 種類あります�
 1. **access_token 認証**: `access_token` Cookie の JWT が有効、かつ `payload.event_id === x-event-id` ヘッダーの値
 2. **auth_token 認証**: Better AuthのDBセッションが有効で、現在のユーザーが管理者または部署スタッフ。削除状態と所属部署も確認する。
 
-部署スタッフ（`role=user`）は全会期のコンテンツを閲覧・編集できる。アカウントを持たない閲覧者は `access_token` が必要。
-どちらも満たさない場合は `401 Unauthorized` を返す。
+部署スタッフ（`role=staff`）は全会期のコンテンツを閲覧・編集できる。アカウントを持たない閲覧者は `access_token` が必要。
+どちらも満たさない場合は `401 Unauthorized` を返す。承認待ち・所属未設定のセッションは `403` とする。
 
 Feature テストでは `app.request(path, { headers }, mockEnv)` の第3引数で `{ JWT_SECRET }` を渡す。
 
 ### ロールと RBAC
 
-`users.role` は現在 2 ロールをサポートします。
+`users.role` は 3 ロールをサポートします。定義と判定は `src/infrastructure/validators/rolePolicy.ts` に集約します。
 
 | ロール | 説明 |
 |---|---|
-| `user` | 部署スタッフ（デフォルト） |
-| `admin` | 管理者権限 |
+| `user` | 承認待ち（公開登録時のデフォルト）。セッションを作成できず、認証も拒否する |
+| `staff` | 部署スタッフ。管理者が承認して設定する。所属部署が必須 |
+| `admin` | 管理者権限。所属部署は任意 |
 
 コンテンツ GET API では `contentAccessMiddleware` が role チェックを担い、
 `access_token`（会期一致）または管理者・部署スタッフのDBセッションだけを通過させる。

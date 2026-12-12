@@ -2,12 +2,12 @@
 
 ## 概要
 - 会期ごとの自由記述情報（注意事項・連絡事項など）を表示・管理するページ。
-- 管理者（`admin`）と部署スタッフ（`user`）は編集UI、アクセスコード利用者は閲覧UIを利用する。
+- 管理者（`admin`）と部署スタッフ（`staff`）は編集UI、アクセスコード利用者は閲覧UIを利用する。
 
 ## アクセス制御
 - 閲覧: `contentAccessMiddleware`
-- 編集: `contentEditMiddleware` + `roleGuard(['admin', 'user'])`
-- 編集 API は `auth_token(role=admin または user)` と `x-event-id` が必須
+- 編集: `contentEditMiddleware` + `roleGuard(STAFF_ROLES)`（`admin`・`staff`）
+- 編集 API は `auth_token(role=admin または staff)` と `x-event-id` が必須
 
 ## 画面構成
 - アクセスコード利用者

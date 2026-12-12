@@ -2,15 +2,15 @@
 
 ## 概要
 - 会期ごとのタイムテーブルを表示・管理するページ。
-- 管理者（`admin`）と部署スタッフ（`user`）は編集UI、アクセスコード利用者は閲覧UIを利用する。
+- 管理者（`admin`）と部署スタッフ（`staff`）は編集UI、アクセスコード利用者は閲覧UIを利用する。
 
 ## アクセス制御
 - `GET /api/timetable`
   - `contentAccessMiddleware` 適用
-  - `access_token + x-event-id一致` または `auth_token(role=admin または user)` が必要
+  - `access_token + x-event-id一致` または `auth_token(role=admin または staff)` が必要
 - 編集 API（POST/PUT/DELETE）
-  - `contentEditMiddleware` + `roleGuard(['admin', 'user'])`
-  - `auth_token(role=admin または user)` + `x-event-id` 必須
+  - `contentEditMiddleware` + `roleGuard(STAFF_ROLES)`（`admin`・`staff`）
+  - `auth_token(role=admin または staff)` + `x-event-id` 必須
 
 ## 画面構成
 - アクセスコード利用者
