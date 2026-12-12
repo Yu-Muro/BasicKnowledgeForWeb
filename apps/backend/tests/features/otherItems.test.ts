@@ -35,7 +35,7 @@ const otherItem2: OtherItem = {
 
 let accessToken: string;
 let adminToken: string;
-let userToken: string;
+let staffToken: string;
 
 beforeAll(async () => {
     const exp = Math.floor(Date.now() / 1000) + 3600;
@@ -51,12 +51,12 @@ beforeAll(async () => {
         JWT_SECRET,
         'HS256',
     );
-    userToken = await sign(
+    staffToken = await sign(
         {
-            id: 'user-id',
-            name: 'User',
-            email: 'user@test.com',
-            role: 'user',
+            id: 'staff-id',
+            name: 'Staff',
+            email: 'staff@test.com',
+            role: 'staff',
             exp,
         },
         JWT_SECRET,
@@ -211,7 +211,7 @@ describe('GET /api/others', () => {
             {
                 headers: {
                     'x-event-id': EVENT_ID,
-                    Cookie: `auth_token=${userToken}`,
+                    Cookie: `auth_token=${staffToken}`,
                 },
             },
             mockEnv,
@@ -406,7 +406,7 @@ describe('POST /api/others', () => {
                 headers: {
                     'x-event-id': EVENT_ID,
                     'Content-Type': 'application/json',
-                    Cookie: `auth_token=${userToken}`,
+                    Cookie: `auth_token=${staffToken}`,
                 },
                 body: JSON.stringify(validOtherItemBody),
             },
@@ -420,7 +420,7 @@ describe('POST /api/others', () => {
 // ─── PUT /api/others/:id ──────────────────────────────────────────────────────
 
 describe('PUT /api/others/:id', () => {
-    it.each(['admin', 'user'])(
+    it.each(['admin', 'staff'])(
         'admin トークンと正しいボディで 200 と更新済み item が返ること（ロール: %s）',
         async (role) => {
             const updated = { ...otherItem1, title: '変更後タイトル' };
@@ -438,7 +438,7 @@ describe('PUT /api/others/:id', () => {
                     headers: {
                         'x-event-id': EVENT_ID,
                         'Content-Type': 'application/json',
-                        Cookie: `auth_token=${role === 'admin' ? adminToken : userToken}`,
+                        Cookie: `auth_token=${role === 'admin' ? adminToken : staffToken}`,
                     },
                     body: JSON.stringify({ title: '変更後タイトル' }),
                 },
@@ -519,7 +519,7 @@ describe('PUT /api/others/:id', () => {
 // ─── DELETE /api/others/:id ───────────────────────────────────────────────────
 
 describe('DELETE /api/others/:id', () => {
-    it.each(['admin', 'user'])(
+    it.each(['admin', 'staff'])(
         'admin トークンで 200 と削除した id が返ること（ロール: %s）',
         async (role) => {
             const repo = createMockOtherItemRepository({
@@ -535,7 +535,7 @@ describe('DELETE /api/others/:id', () => {
                     method: 'DELETE',
                     headers: {
                         'x-event-id': EVENT_ID,
-                        Cookie: `auth_token=${role === 'admin' ? adminToken : userToken}`,
+                        Cookie: `auth_token=${role === 'admin' ? adminToken : staffToken}`,
                     },
                 },
                 mockEnv,

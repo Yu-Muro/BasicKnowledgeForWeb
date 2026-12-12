@@ -40,7 +40,7 @@ const shopItem2: ShopItem = {
 
 let accessToken: string;
 let adminToken: string;
-let userToken: string;
+let staffToken: string;
 
 beforeAll(async () => {
     const exp = Math.floor(Date.now() / 1000) + 3600;
@@ -56,12 +56,12 @@ beforeAll(async () => {
         JWT_SECRET,
         'HS256',
     );
-    userToken = await sign(
+    staffToken = await sign(
         {
-            id: 'user-id',
-            name: 'User',
-            email: 'user@test.com',
-            role: 'user',
+            id: 'staff-id',
+            name: 'Staff',
+            email: 'staff@test.com',
+            role: 'staff',
             exp,
         },
         JWT_SECRET,
@@ -189,7 +189,7 @@ describe('GET /api/shop-items', () => {
             {
                 headers: {
                     'x-event-id': EVENT_ID,
-                    Cookie: `auth_token=${userToken}`,
+                    Cookie: `auth_token=${staffToken}`,
                 },
             },
             mockEnv,
@@ -379,7 +379,7 @@ describe('POST /api/shop-items', () => {
                 headers: {
                     'x-event-id': EVENT_ID,
                     'Content-Type': 'application/json',
-                    Cookie: `auth_token=${userToken}`,
+                    Cookie: `auth_token=${staffToken}`,
                 },
                 body: JSON.stringify(validShopItemBody),
             },
@@ -393,7 +393,7 @@ describe('POST /api/shop-items', () => {
 // ─── PUT /api/shop-items/:id ──────────────────────────────────────────────────
 
 describe('PUT /api/shop-items/:id', () => {
-    it.each(['admin', 'user'])(
+    it.each(['admin', 'staff'])(
         'admin トークンと正しいボディで 200 と更新済み item が返ること（ロール: %s）',
         async (role) => {
             const updated = { ...shopItem1, name: '変更後グッズ' };
@@ -411,7 +411,7 @@ describe('PUT /api/shop-items/:id', () => {
                     headers: {
                         'x-event-id': EVENT_ID,
                         'Content-Type': 'application/json',
-                        Cookie: `auth_token=${role === 'admin' ? adminToken : userToken}`,
+                        Cookie: `auth_token=${role === 'admin' ? adminToken : staffToken}`,
                     },
                     body: JSON.stringify({ name: '変更後グッズ' }),
                 },
@@ -424,7 +424,7 @@ describe('PUT /api/shop-items/:id', () => {
         },
     );
 
-    it.each(['admin', 'user'])(
+    it.each(['admin', 'staff'])(
         'image_key を更新すると imageUrl も再計算されること（ロール: %s）',
         async (role) => {
             const update = jest
@@ -443,7 +443,7 @@ describe('PUT /api/shop-items/:id', () => {
                     headers: {
                         'x-event-id': EVENT_ID,
                         'Content-Type': 'application/json',
-                        Cookie: `auth_token=${role === 'admin' ? adminToken : userToken}`,
+                        Cookie: `auth_token=${role === 'admin' ? adminToken : staffToken}`,
                     },
                     body: JSON.stringify({ image_key: newKey }),
                 },
@@ -526,7 +526,7 @@ describe('PUT /api/shop-items/:id', () => {
 // ─── DELETE /api/shop-items/:id ───────────────────────────────────────────────
 
 describe('DELETE /api/shop-items/:id', () => {
-    it.each(['admin', 'user'])(
+    it.each(['admin', 'staff'])(
         'admin トークンで 200 と削除した id が返ること（ロール: %s）',
         async (role) => {
             const repo = createMockShopItemRepository({
@@ -542,7 +542,7 @@ describe('DELETE /api/shop-items/:id', () => {
                     method: 'DELETE',
                     headers: {
                         'x-event-id': EVENT_ID,
-                        Cookie: `auth_token=${role === 'admin' ? adminToken : userToken}`,
+                        Cookie: `auth_token=${role === 'admin' ? adminToken : staffToken}`,
                     },
                 },
                 mockEnv,

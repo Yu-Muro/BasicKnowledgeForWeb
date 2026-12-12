@@ -40,7 +40,7 @@ const item2: TimetableItem = {
 
 let accessToken: string;
 let adminToken: string;
-let userToken: string;
+let staffToken: string;
 
 beforeAll(async () => {
     const exp = Math.floor(Date.now() / 1000) + 3600;
@@ -56,12 +56,12 @@ beforeAll(async () => {
         JWT_SECRET,
         'HS256',
     );
-    userToken = await sign(
+    staffToken = await sign(
         {
-            id: 'user-id',
-            name: 'User',
-            email: 'user@test.com',
-            role: 'user',
+            id: 'staff-id',
+            name: 'Staff',
+            email: 'staff@test.com',
+            role: 'staff',
             exp,
         },
         JWT_SECRET,
@@ -215,7 +215,7 @@ describe('GET /api/timetable', () => {
             {
                 headers: {
                     'x-event-id': EVENT_ID,
-                    Cookie: `auth_token=${userToken}`,
+                    Cookie: `auth_token=${staffToken}`,
                 },
             },
             mockEnv,
@@ -523,7 +523,7 @@ describe('POST /api/timetable', () => {
                 headers: {
                     'x-event-id': EVENT_ID,
                     'Content-Type': 'application/json',
-                    Cookie: `auth_token=${userToken}`,
+                    Cookie: `auth_token=${staffToken}`,
                 },
                 body: JSON.stringify(validBody),
             },
@@ -539,7 +539,7 @@ describe('POST /api/timetable', () => {
 const ITEM_ID = item1.id;
 
 describe('PUT /api/timetable/:id', () => {
-    it.each(['admin', 'user'])(
+    it.each(['admin', 'staff'])(
         'admin トークンと正しいボディで 200 と更新済み item が返ること（ロール: %s）',
         async (role) => {
             const updated = { ...item1, title: '変更後タイトル' };
@@ -557,7 +557,7 @@ describe('PUT /api/timetable/:id', () => {
                     headers: {
                         'x-event-id': EVENT_ID,
                         'Content-Type': 'application/json',
-                        Cookie: `auth_token=${role === 'admin' ? adminToken : userToken}`,
+                        Cookie: `auth_token=${role === 'admin' ? adminToken : staffToken}`,
                     },
                     body: JSON.stringify({ title: '変更後タイトル' }),
                 },
@@ -635,7 +635,7 @@ describe('PUT /api/timetable/:id', () => {
         expect(res.status).toBe(400);
     });
 
-    it.each(['admin', 'user'])(
+    it.each(['admin', 'staff'])(
         '部署タグだけを更新できること（ロール: %s）',
         async (role) => {
             const updated = {
@@ -656,7 +656,7 @@ describe('PUT /api/timetable/:id', () => {
                     headers: {
                         'x-event-id': EVENT_ID,
                         'Content-Type': 'application/json',
-                        Cookie: `auth_token=${role === 'admin' ? adminToken : userToken}`,
+                        Cookie: `auth_token=${role === 'admin' ? adminToken : staffToken}`,
                     },
                     body: JSON.stringify({ department_ids: [DEPARTMENT_ID] }),
                 },
@@ -766,7 +766,7 @@ describe('PUT /api/timetable/:id', () => {
 // ─── DELETE /api/timetable/:id ────────────────────────────────────────────────
 
 describe('DELETE /api/timetable/:id', () => {
-    it.each(['admin', 'user'])(
+    it.each(['admin', 'staff'])(
         'admin トークンで 200 と削除した id が返ること（ロール: %s）',
         async (role) => {
             const repo = createMockTimetableRepository({
@@ -782,7 +782,7 @@ describe('DELETE /api/timetable/:id', () => {
                     method: 'DELETE',
                     headers: {
                         'x-event-id': EVENT_ID,
-                        Cookie: `auth_token=${role === 'admin' ? adminToken : userToken}`,
+                        Cookie: `auth_token=${role === 'admin' ? adminToken : staffToken}`,
                     },
                 },
                 mockEnv,

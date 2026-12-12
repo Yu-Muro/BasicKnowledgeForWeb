@@ -39,7 +39,7 @@ const expiredAccessCode: AccessCode = {
 };
 
 let adminToken: string;
-let userToken: string;
+let staffToken: string;
 let userAccessToken: string; // access_token（event_id = validAccessCode.id）
 
 beforeAll(async () => {
@@ -56,12 +56,12 @@ beforeAll(async () => {
         JWT_SECRET,
         'HS256',
     );
-    userToken = await sign(
+    staffToken = await sign(
         {
-            id: 'user-id',
-            name: 'User',
-            email: 'user@test.com',
-            role: 'user',
+            id: 'staff-id',
+            name: 'Staff',
+            email: 'staff@test.com',
+            role: 'staff',
             exp,
         },
         JWT_SECRET,
@@ -220,14 +220,14 @@ describe('GET /api/access-codes', () => {
         expect(res.status).toBe(401);
     });
 
-    it('user ロールのトークンで 403 が返ること', async () => {
+    it('部署スタッフのトークンで 403 が返ること', async () => {
         const app = createTestAppWithAccessCodes(
             createMockAccessCodeRepository(),
         );
 
         const res = await app.request(
             '/api/access-codes',
-            { headers: { Cookie: `auth_token=${userToken}` } },
+            { headers: { Cookie: `auth_token=${staffToken}` } },
             mockEnv,
         );
 
@@ -287,7 +287,7 @@ describe('POST /api/access-codes', () => {
         expect(res.status).toBe(401);
     });
 
-    it('user ロールのトークンで 403 が返ること', async () => {
+    it('部署スタッフのトークンで 403 が返ること', async () => {
         const app = createTestAppWithAccessCodes(
             createMockAccessCodeRepository(),
         );
@@ -298,7 +298,7 @@ describe('POST /api/access-codes', () => {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
-                    Cookie: `auth_token=${userToken}`,
+                    Cookie: `auth_token=${staffToken}`,
                 },
                 body: JSON.stringify(validBody),
             },
@@ -392,7 +392,7 @@ describe('DELETE /api/access-codes/:id', () => {
         expect(res.status).toBe(401);
     });
 
-    it('user ロールのトークンで 403 が返ること', async () => {
+    it('部署スタッフのトークンで 403 が返ること', async () => {
         const app = createTestAppWithAccessCodes(
             createMockAccessCodeRepository(),
         );
@@ -401,7 +401,7 @@ describe('DELETE /api/access-codes/:id', () => {
             `/api/access-codes/${targetId}`,
             {
                 method: 'DELETE',
-                headers: { Cookie: `auth_token=${userToken}` },
+                headers: { Cookie: `auth_token=${staffToken}` },
             },
             mockEnv,
         );
@@ -526,7 +526,7 @@ describe('GET /api/access-codes/:id', () => {
 
         const res = await app.request(
             `/api/access-codes/${targetId}`,
-            { headers: { Cookie: `auth_token=${userToken}` } },
+            { headers: { Cookie: `auth_token=${staffToken}` } },
             mockEnv,
         );
 
@@ -566,7 +566,7 @@ describe('部署スタッフの会期選択', () => {
         );
         const res = await app.request(
             '/api/events',
-            { headers: { Cookie: `auth_token=${userToken}` } },
+            { headers: { Cookie: `auth_token=${staffToken}` } },
             mockEnv,
         );
         expect(res.status).toBe(200);
@@ -600,7 +600,7 @@ describe('部署スタッフの会期選択', () => {
         );
         const res = await app.request(
             `/api/access-codes/${validAccessCode.id}`,
-            { headers: { Cookie: `auth_token=${userToken}` } },
+            { headers: { Cookie: `auth_token=${staffToken}` } },
             mockEnv,
         );
         expect(res.status).toBe(200);

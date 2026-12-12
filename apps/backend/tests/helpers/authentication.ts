@@ -5,6 +5,7 @@ import { sign, verify } from 'hono/jwt';
 import type { Env } from '../../src/db/connection';
 import type { IAuthenticationRepository } from '../../src/infrastructure/repositories/auth/IAuthenticationRepository';
 import type { IUserRepository } from '../../src/infrastructure/repositories/user/IUserRepository';
+import { accountAccessError } from '../../src/infrastructure/validators/rolePolicy';
 import type {
     AuthUser,
     AuthVariables,
@@ -49,22 +50,22 @@ export function testAuthentication(
         },
         async signIn(email, password) {
             const user = await users?.findByEmail(email);
-            if (
-                !user ||
-                user.deletedAt ||
-                !(await compare(password, user.password))
-            )
+            if (!user || !(await compare(password, user.password)))
                 return Response.json(
                     { message: 'invalid credentials' },
                     { status: 401 },
                 );
-            if (user.role !== 'admin' && !user.departmentId)
+            // 本番ではBetter Authのセッション作成フックが同じ判定を行う。
+            const denied = accountAccessError(user);
+            if (denied)
                 return Response.json(
                     {
                         message:
-                            '所属部署が未設定です。管理者に設定を依頼してください',
+                            denied.status === 401
+                                ? 'invalid credentials'
+                                : denied.error,
                     },
-                    { status: 403 },
+                    { status: denied.status },
                 );
             return Response.json(
                 {},

@@ -47,7 +47,7 @@ const room2: RoomWithDepartments = {
 
 let accessToken: string;
 let adminToken: string;
-let userToken: string;
+let staffToken: string;
 
 beforeAll(async () => {
     const exp = Math.floor(Date.now() / 1000) + 3600;
@@ -63,12 +63,12 @@ beforeAll(async () => {
         JWT_SECRET,
         'HS256',
     );
-    userToken = await sign(
+    staffToken = await sign(
         {
-            id: 'user-id',
-            name: 'User',
-            email: 'user@test.com',
-            role: 'user',
+            id: 'staff-id',
+            name: 'Staff',
+            email: 'staff@test.com',
+            role: 'staff',
             exp,
         },
         JWT_SECRET,
@@ -201,7 +201,7 @@ describe('GET /api/rooms', () => {
             {
                 headers: {
                     'x-event-id': EVENT_ID,
-                    Cookie: `auth_token=${userToken}`,
+                    Cookie: `auth_token=${staffToken}`,
                 },
             },
             mockEnv,
@@ -382,7 +382,7 @@ describe('POST /api/rooms', () => {
                 headers: {
                     'x-event-id': EVENT_ID,
                     'Content-Type': 'application/json',
-                    Cookie: `auth_token=${userToken}`,
+                    Cookie: `auth_token=${staffToken}`,
                 },
                 body: JSON.stringify(validRoomBody),
             },
@@ -396,7 +396,7 @@ describe('POST /api/rooms', () => {
 // ─── PUT /api/rooms/:id ───────────────────────────────────────────────────────
 
 describe('PUT /api/rooms/:id', () => {
-    it.each(['admin', 'user'])(
+    it.each(['admin', 'staff'])(
         'admin トークンと正しいボディで 200 と更新済み room が返ること（ロール: %s）',
         async (role) => {
             const updated = { ...room1, roomName: '変更後会議室' };
@@ -414,7 +414,7 @@ describe('PUT /api/rooms/:id', () => {
                     headers: {
                         'x-event-id': EVENT_ID,
                         'Content-Type': 'application/json',
-                        Cookie: `auth_token=${role === 'admin' ? adminToken : userToken}`,
+                        Cookie: `auth_token=${role === 'admin' ? adminToken : staffToken}`,
                     },
                     body: JSON.stringify({ room_name: '変更後会議室' }),
                 },
@@ -491,7 +491,7 @@ describe('PUT /api/rooms/:id', () => {
 // ─── DELETE /api/rooms/:id ────────────────────────────────────────────────────
 
 describe('DELETE /api/rooms/:id', () => {
-    it.each(['admin', 'user'])(
+    it.each(['admin', 'staff'])(
         'admin トークンで 200 と削除した id が返ること（ロール: %s）',
         async (role) => {
             const repo = createMockRoomRepository({
@@ -507,7 +507,7 @@ describe('DELETE /api/rooms/:id', () => {
                     method: 'DELETE',
                     headers: {
                         'x-event-id': EVENT_ID,
-                        Cookie: `auth_token=${role === 'admin' ? adminToken : userToken}`,
+                        Cookie: `auth_token=${role === 'admin' ? adminToken : staffToken}`,
                     },
                 },
                 mockEnv,

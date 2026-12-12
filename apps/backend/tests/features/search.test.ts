@@ -31,7 +31,7 @@ const OTHER_EVENT_ID = '00000000-0000-4000-8000-000000000002';
 
 let accessToken: string;
 let adminToken: string;
-let userToken: string;
+let staffToken: string;
 
 beforeAll(async () => {
     const exp = Math.floor(Date.now() / 1000) + 3600;
@@ -47,12 +47,12 @@ beforeAll(async () => {
         JWT_SECRET,
         'HS256',
     );
-    userToken = await sign(
+    staffToken = await sign(
         {
-            id: 'user-id',
-            name: 'User',
-            email: 'user@test.com',
-            role: 'user',
+            id: 'staff-id',
+            name: 'Staff',
+            email: 'staff@test.com',
+            role: 'staff',
             exp,
         },
         JWT_SECRET,
@@ -271,7 +271,7 @@ describe('GET /api/search', () => {
             {
                 headers: {
                     'x-event-id': EVENT_ID,
-                    Cookie: `auth_token=${userToken}`,
+                    Cookie: `auth_token=${staffToken}`,
                 },
             },
             mockEnv,
