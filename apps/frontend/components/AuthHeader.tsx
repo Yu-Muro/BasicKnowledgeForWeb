@@ -1,5 +1,6 @@
 'use client';
 
+import { isStaffRole } from '@backend/src/infrastructure/validators/rolePolicy';
 import { EventSelector } from '@frontend/components/EventSelector';
 import { ThemeToggle } from '@frontend/components/ThemeToggle';
 import { AlignRight, X } from 'lucide-react';
@@ -59,7 +60,7 @@ export function AuthHeader({
     const [drawerOpen, setDrawerOpen] = useState(false);
     const drawerRef = useRef<HTMLDivElement>(null);
 
-    const isPrivileged = ['admin', 'user'].includes(role);
+    const isPrivileged = isStaffRole(role);
 
     const paramsString = useMemo(
         () => searchParams?.toString() ?? '',

@@ -1,3 +1,4 @@
+import { isStaffRole } from '@backend/src/infrastructure/validators/rolePolicy';
 import { fetchFromBackend } from '@frontend/app/lib/backendFetch';
 import {
     buildContentFetchHeaders,
@@ -69,7 +70,7 @@ export default async function HomePage({
     const eventName = eventId
         ? await fetchEventName(eventId, authToken, accessToken, role)
         : null;
-    const isPrivileged = ['admin', 'user'].includes(role);
+    const isPrivileged = isStaffRole(role);
 
     const eventQuery = event_id
         ? new URLSearchParams({ event_id }).toString()

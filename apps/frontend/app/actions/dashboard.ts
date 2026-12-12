@@ -1,5 +1,6 @@
 'use server';
 
+import type { UserRole } from '@backend/src/infrastructure/validators/rolePolicy';
 import { logAction, logActionError } from '@frontend/app/lib/actionLogger';
 import {
     buildBackendUrl,
@@ -13,7 +14,7 @@ type UserEntry = {
     id: string;
     name: string;
     email: string;
-    role: 'user' | 'admin';
+    role: UserRole;
     departmentId?: string | null;
 };
 type UserRoleResult =
@@ -70,7 +71,7 @@ export async function changePasswordAction(data: {
 
 export async function updateUserRoleAction(
     userId: string,
-    role: 'user' | 'admin',
+    role: UserRole,
     departmentId?: string,
 ): Promise<UserRoleResult> {
     const authToken = await getAuthToken();
@@ -100,7 +101,8 @@ export async function updateUserRoleAction(
                 error: body.error ?? 'ロールの変更に失敗しました',
             };
         }
-        if (role === 'user' && currentUser?.id === userId) {
+        // 管理者権限を自分で外した場合は、管理画面のセッションを終了する。
+        if (role !== 'admin' && currentUser?.id === userId) {
             const logout = await fetchFromBackend('/api/auth/logout', {
                 method: 'POST',
                 headers: {

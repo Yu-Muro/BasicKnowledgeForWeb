@@ -1,3 +1,4 @@
+import { isStaffRole } from '@backend/src/infrastructure/validators/rolePolicy';
 import { verify } from 'hono/jwt';
 import { type NextRequest, NextResponse } from 'next/server';
 import { AuthLookupError, fetchCurrentUser } from './app/lib/authLookup';
@@ -66,15 +67,15 @@ async function protectRoute(request: NextRequest) {
     if (pathname.startsWith('/login')) {
         if (authToken) {
             const auth = await verifyPublicAuthToken(authToken);
-            if (auth && ['admin', 'user'].includes(auth.role)) {
-                debugLog('redirecting /login -> /dashboard (admin token)', {
+            if (auth && isStaffRole(auth.role)) {
+                debugLog('redirecting /login -> /dashboard (staff token)', {
                     role: auth.role,
                 });
                 return NextResponse.redirect(
                     new URL('/dashboard', request.url),
                 );
             }
-            debugLog('auth_token present on /login but not admin', {
+            debugLog('auth_token present on /login but not staff', {
                 hasAuth: true,
                 verified: Boolean(auth),
                 role: auth?.role ?? null,
@@ -88,8 +89,8 @@ async function protectRoute(request: NextRequest) {
             return NextResponse.redirect(new URL('/', request.url));
         if (authToken) {
             const auth = await verifyPublicAuthToken(authToken);
-            if (auth && ['admin', 'user'].includes(auth.role)) {
-                debugLog('redirecting /access -> / (admin token)', {
+            if (auth && isStaffRole(auth.role)) {
+                debugLog('redirecting /access -> / (staff token)', {
                     role: auth.role,
                 });
                 return NextResponse.redirect(new URL('/', request.url));
@@ -135,7 +136,7 @@ async function protectRoute(request: NextRequest) {
             return NextResponse.redirect(new URL('/login', request.url));
         }
         const auth = await verifyAuthToken(authToken);
-        if (!auth || !['admin', 'user'].includes(auth.role)) {
+        if (!auth || !isStaffRole(auth.role)) {
             debugLog('redirect:/login dashboard auth failed', {
                 pathname,
                 hasAuthToken: true,
@@ -156,7 +157,7 @@ async function protectRoute(request: NextRequest) {
     ) {
         if (accessToken && (await verifyToken<AccessPayload>(accessToken)))
             return NextResponse.next();
-        // admin はユーザー認証で通過
+        // admin・staff はユーザー認証で通過
         if (authToken) {
             const auth = await verifyAuthToken(authToken).catch(
                 (error: unknown) => {
@@ -168,8 +169,8 @@ async function protectRoute(request: NextRequest) {
                     throw error;
                 },
             );
-            if (auth && ['admin', 'user'].includes(auth.role)) {
-                debugLog('allow content with admin token', {
+            if (auth && isStaffRole(auth.role)) {
+                debugLog('allow content with staff token', {
                     pathname,
                     role: auth.role,
                 });

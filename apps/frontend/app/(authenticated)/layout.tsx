@@ -1,3 +1,4 @@
+import { isStaffRole } from '@backend/src/infrastructure/validators/rolePolicy';
 import { AuthProvider } from '@frontend/app/(authenticated)/auth-context';
 import { logoutAction } from '@frontend/app/actions/auth';
 import { fetchFromBackend } from '@frontend/app/lib/backendFetch';
@@ -65,7 +66,7 @@ export default async function AuthenticatedLayout({
     const userName = user?.name ?? null;
     const userEventId = accessPayload?.event_id ?? null;
 
-    const isPrivileged = ['admin', 'user'].includes(role);
+    const isPrivileged = isStaffRole(role);
     const accessCodes: AccessCode[] =
         isPrivileged && authToken ? await fetchAccessCodes(authToken) : [];
     const userEventName: string | null =

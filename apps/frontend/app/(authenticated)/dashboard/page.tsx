@@ -1,22 +1,19 @@
+import type { UserRole } from '@backend/src/infrastructure/validators/rolePolicy';
 import { fetchFromBackend } from '@frontend/app/lib/backendFetch';
 import { resolveAuth } from '@frontend/app/lib/serverAuth';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import DeletedUserPanel, { type DeletedUser } from './DeletedUserPanel';
 import PasswordChangeForm from './PasswordChangeForm';
+import { roleLabel, toUserRole } from './roleLabels';
 import UserRolePanel from './UserRolePanel';
 
 type UserEntry = {
     id: string;
     name: string;
     email: string;
-    role: 'user' | 'admin';
+    role: UserRole;
     departmentId?: string | null;
-};
-
-const ROLE_LABELS: Record<string, string> = {
-    user: 'スタッフ',
-    admin: '管理者',
 };
 
 async function fetchUsers(authToken: string): Promise<UserEntry[]> {
@@ -31,7 +28,7 @@ async function fetchUsers(authToken: string): Promise<UserEntry[]> {
         };
         return (data.users ?? []).map((user) => ({
             ...user,
-            role: user.role === 'admin' ? 'admin' : 'user',
+            role: toUserRole(user.role),
         }));
     } catch {
         return [];
@@ -162,7 +159,7 @@ export default async function DashboardPage({
                                 ロール
                             </dt>
                             <dd className='text-foreground'>
-                                {ROLE_LABELS[me.role] ?? me.role}
+                                {roleLabel(me.role)}
                             </dd>
                         </div>
                     </dl>

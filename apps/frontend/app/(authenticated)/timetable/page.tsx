@@ -1,3 +1,4 @@
+import { isStaffRole } from '@backend/src/infrastructure/validators/rolePolicy';
 import { fetchFromBackend } from '@frontend/app/lib/backendFetch';
 import {
     buildContentFetchHeaders,
@@ -106,7 +107,7 @@ export default async function TimetablePage({
     ]);
     const availableDepartments = mergeDepartments(items, departments);
 
-    if (['admin', 'user'].includes(role)) {
+    if (isStaffRole(role)) {
         return (
             <TimetableAdminPanel
                 items={items}

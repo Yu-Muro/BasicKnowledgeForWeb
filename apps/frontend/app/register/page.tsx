@@ -1,5 +1,6 @@
 'use client';
 
+import { PENDING_APPROVAL_MESSAGE } from '@backend/src/infrastructure/validators/rolePolicy';
 import { createUserSchema } from '@backend/src/infrastructure/validators/userValidator';
 import { fetchFromBackend } from '@frontend/app/lib/backendFetch';
 import { client } from '@frontend/app/utils/client';
@@ -86,7 +87,9 @@ export default function RegisterPage() {
 
             if (res.ok) {
                 reset();
-                setSuccessMessage('登録が完了しました！');
+                setSuccessMessage(
+                    `登録が完了しました。${PENDING_APPROVAL_MESSAGE}`,
+                );
                 return;
             }
 
@@ -122,7 +125,7 @@ export default function RegisterPage() {
                 <CardHeader>
                     <CardTitle>ユーザー登録</CardTitle>
                     <CardDescription>
-                        アカウントを作成してください
+                        部署スタッフ用のアカウントを申請します。管理者の承認後にログインできます
                     </CardDescription>
                 </CardHeader>
                 <CardContent>

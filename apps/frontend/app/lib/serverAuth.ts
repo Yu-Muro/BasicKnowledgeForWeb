@@ -1,3 +1,4 @@
+import { isStaffRole } from '@backend/src/infrastructure/validators/rolePolicy';
 import { cookies } from 'next/headers';
 import { cache } from 'react';
 import { AuthLookupError, fetchCurrentUser } from './authLookup';
@@ -96,7 +97,7 @@ export async function resolveAuth(
         await resolveSession();
     if (authError && !(options.allowAccessFallback && accessToken))
         throw authError;
-    const eventId = ['admin', 'user'].includes(role)
+    const eventId = isStaffRole(role)
         ? (searchParamEventId ?? null)
         : (accessPayload?.event_id ?? null);
     return { eventId, authToken, accessToken, role, user };
@@ -108,7 +109,7 @@ export function buildContentFetchHeaders(
     accessToken: string | null,
     role: string,
 ): HeadersInit {
-    const isPrivileged = ['admin', 'user'].includes(role);
+    const isPrivileged = isStaffRole(role);
     const headers: HeadersInit = {
         'x-event-id': eventId,
     };

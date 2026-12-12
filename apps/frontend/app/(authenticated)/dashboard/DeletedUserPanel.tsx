@@ -2,6 +2,7 @@
 import { restoreUserAction } from '@frontend/app/actions/dashboard';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, useTransition } from 'react';
+import { roleLabel } from './roleLabels';
 export type DeletedUser = {
     id: string;
     name: string;
@@ -96,8 +97,7 @@ export default function DeletedUserPanel({
                             {user.email}
                         </p>
                         <p className='mt-1 text-sm'>
-                            ロール:{' '}
-                            {user.role === 'admin' ? '管理者' : 'スタッフ'}
+                            ロール: {roleLabel(user.role)}
                         </p>
                         <div className='mt-3 flex flex-wrap items-center gap-2'>
                             <select

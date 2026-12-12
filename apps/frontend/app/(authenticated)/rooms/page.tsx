@@ -1,3 +1,4 @@
+import { isStaffRole } from '@backend/src/infrastructure/validators/rolePolicy';
 import { fetchFromBackend } from '@frontend/app/lib/backendFetch';
 import {
     buildContentFetchHeaders,
@@ -98,7 +99,7 @@ export default async function RoomsPage({
         fetchDepartments(eventId, authToken, accessToken, role),
     ]);
 
-    if (['admin', 'user'].includes(role)) {
+    if (isStaffRole(role)) {
         return (
             <RoomAdminPanel
                 rooms={rooms}

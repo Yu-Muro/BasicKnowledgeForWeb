@@ -104,7 +104,7 @@ export default function AccessPage() {
                     </form>
 
                     <p className='mt-4 text-center text-muted-foreground text-sm'>
-                        管理者の方は{' '}
+                        部署スタッフ・管理者の方は{' '}
                         <Link href='/login' className='underline'>
                             こちら
                         </Link>
