@@ -4,7 +4,7 @@ description: Set up Node.js, Bun, and install dependencies without caches.
 inputs:
   node-version:
     description: Node.js version to install.
-    default: "24"
+    default: "26"
   bun-version:
     description: Bun version to install.
     default: latest
