@@ -34,7 +34,7 @@ description: docs/pages の仕様書を現行実装に同期・更新すると�
 2. **仕様差分を確定**
    - エンドポイント、リクエスト/レスポンス、ステータスコード
    - 認証方式（`access_token` / `auth_token`）と `x-event-id`
-   - `admin` / `user` の表示分岐
+   - `admin` / `staff` / アクセスコード利用者（`viewer`）の表示分岐。`user` は承認待ちでログインできない
 3. **`docs/pages/*.md` を更新**
    - 旧表記を排除（`Admin/Developer` など）
    - 実装と一致する URL・フィールド名に統一

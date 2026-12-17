@@ -1,6 +1,8 @@
+import type { UserRole } from '@backend/src/infrastructure/validators/rolePolicy';
+
 export interface UpdateUserRoleInput {
     id: string;
-    role: string;
+    role: UserRole;
     departmentId?: string;
 }
 

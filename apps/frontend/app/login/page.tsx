@@ -94,7 +94,7 @@ export default function LoginPage() {
                 <CardHeader>
                     <CardTitle>ログイン</CardTitle>
                     <CardDescription>
-                        管理者の方はこちらからログインしてください
+                        部署スタッフ・管理者の方は、メールアドレスとパスワードでログインしてください
                     </CardDescription>
                 </CardHeader>
                 <CardContent>
@@ -153,7 +153,7 @@ export default function LoginPage() {
                     </form>
 
                     <p className='mt-4 text-center text-muted-foreground text-sm'>
-                        スタッフの方はアクセスコード入力ページへ{' '}
+                        アクセスコードをお持ちの方は{' '}
                         <Link href='/access' className='underline'>
                             こちら
                         </Link>

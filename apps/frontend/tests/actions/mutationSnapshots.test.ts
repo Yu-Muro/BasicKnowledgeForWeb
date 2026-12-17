@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 
 jest.mock('next/headers', () => ({ cookies: jest.fn() }));
+jest.mock('@frontend/app/lib/serverAuth', () => ({
+    resolveAuth: async () => ({ user: { id: 'current-admin', role: 'admin' } }),
+}));
 jest.mock('@frontend/app/lib/backendFetch', () => ({
     fetchFromBackend: jest.fn(),
     buildBackendUrl: (url: string) => url,

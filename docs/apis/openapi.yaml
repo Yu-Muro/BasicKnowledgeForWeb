@@ -3,49 +3,47 @@ jsonSchemaDialect: https://json-schema.org/draft/2020-12/schema
 info:
   title: BasicKnowledgeForWeb Backend API
   summary: スタッフポータルの現行HTTP API
-  version: '2026-11-04'
-  description: 実装済みのAPI契約。info.versionは文書の確認日であり、OpenAPIの規格版はopenapiで指定する。入力はZod、成功レスポンスはcontroller/use
-    case/repository/schemaを照合。予定のメール検証・OTP・信頼デバイスAPIは含めない。認証のroleと会期一致条件はsecurityと各operationの説明を併用する。
-    全ユーザー認証APIではDBの現在の状態を照合し、削除済み・旧世代は401、一般ユーザーの所属未設定は403、認証DBの確認失敗は503。
-    部署統合中はユーザー・部署・部屋・時間割の変更操作を503とRetry-After=30で拒否する。
+  version: '2026-12-04'
+  description: 実装済みのAPI契約。認証はBetter
+    AuthのDBセッションを使用し、現在のロール・部署・削除状態を照合する。失効・期限切れは401、所属未設定は403、認証DB障害は503。会期閲覧用JWTはアカウント認証から独立している。部署統合中の対象変更操作は503とRetry-After=30で拒否する。
 servers:
-- url: https://reitaisai.info
-  description: prod（APIは/api配下）
-- url: https://dev.reitaisai.info
-  description: dev（APIは/api配下）
-- url: http://localhost:8080
-  description: ローカルBackend
+  - url: https://reitaisai.info
+    description: prod（APIは/api配下）
+  - url: https://dev.reitaisai.info
+    description: dev（APIは/api配下）
+  - url: http://localhost:8080
+    description: ローカルBackend
 tags:
-- name: Health
-  description: 稼働確認
-- name: Auth
-  description: 認証
-- name: Users
-  description: ユーザー
-- name: AccessCodes
-  description: 会期・アクセスコード
-- name: Timetable
-  description: 時間割
-- name: Room
-  description: 部屋割り
-- name: Program
-  description: 企画
-- name: ShopItem
-  description: 販売物
-- name: Department
-  description: 部署
-- name: OtherItem
-  description: その他情報
-- name: Search
-  description: 横断検索
-- name: Assets
-  description: 画像配信
+  - name: Health
+    description: 稼働確認
+  - name: Auth
+    description: 認証
+  - name: Users
+    description: ユーザー
+  - name: AccessCodes
+    description: 会期・アクセスコード
+  - name: Timetable
+    description: 時間割
+  - name: Room
+    description: 部屋割り
+  - name: Program
+    description: 企画
+  - name: ShopItem
+    description: 販売物
+  - name: Department
+    description: 部署
+  - name: OtherItem
+    description: その他情報
+  - name: Search
+    description: 横断検索
+  - name: Assets
+    description: 画像配信
 paths:
   /api/health:
     get:
       operationId: getHealth
       tags:
-      - Health
+        - Health
       summary: DB疎通を含む稼働状態を取得
       description: DB疎通を含む稼働状態を取得
       security: []
@@ -74,9 +72,9 @@ paths:
     post:
       operationId: login
       tags:
-      - Auth
+        - Auth
       summary: ログインしてauth_tokenを発行
-      description: ログインしてauth_tokenを発行
+      description: ログインしてauth_tokenを発行する。メールアドレスは大文字・小文字を区別せずに照合する。承認待ち（user）と所属部署未設定の部署スタッフは403で理由を返し、セッションを作らない。
       security: []
       responses:
         '200':
@@ -107,11 +105,23 @@ paths:
             example:
               email: admin@example.com
               password: example-password
+    responses:
+      "200":
+        headers:
+          Set-Cookie:
+            description: auth_token=<signed-session>; Max-Age=604800; Path=/; HttpOnly;
+              SameSite=Lax。HTTPSではSecure。旧JWTは拒否する。
+      "403":
+        $ref: "#/components/responses/Forbidden"
+      "429":
+        description: ログイン試行回数の上限を超過。
+      "503":
+        $ref: "#/components/responses/ServiceUnavailable"
   /api/auth/logout:
     post:
       operationId: logout
       tags:
-      - Auth
+        - Auth
       summary: auth_tokenを削除
       description: auth_tokenを削除
       security: []
@@ -131,15 +141,16 @@ paths:
               description: auth_tokenをPath=/で失効させる。access_tokenは削除しない。
         '500':
           $ref: '#/components/responses/ServerError'
+    description: 現在のDBセッションを失効させ、auth_token Cookieを削除する。access_tokenは維持する。
   /api/auth/me:
     get:
       operationId: getCurrentUser
       tags:
-      - Auth
+        - Auth
       summary: ログイン中のユーザー情報を取得
-      description: DB上の現在のロール・部署・削除状態とセッション世代を確認し、id/name/email/role/departmentIdを返す。削除済み・旧世代は401、所属未設定は403、DB確認失敗は503。
+      description: DB上の現在のロール・部署・削除状態とセッション世代を確認し、id/name/email/role/departmentIdを返す。削除済み・旧世代は401、承認待ち・所属未設定は403、DB確認失敗は503。
       security:
-      - AuthCookie: []
+        - AuthCookie: []
       responses:
         '200':
           description: 成功
@@ -155,15 +166,16 @@ paths:
           $ref: '#/components/responses/ServiceUnavailable'
         '500':
           $ref: '#/components/responses/ServerError'
+    description: 署名付きDBセッションと現在のユーザー状態を確認し、id/name/email/role/departmentIdを返す。旧JWT・期限切れ・失効済みは401、承認待ち・所属未設定は403、DB確認失敗は503。
   /api/auth/password:
     put:
       operationId: changePassword
       tags:
-      - Auth
+        - Auth
       summary: パスワードを変更
       description: パスワードを変更
       security:
-      - AuthCookie: []
+        - AuthCookie: []
       responses:
         '200':
           description: 成功
@@ -190,16 +202,17 @@ paths:
             example:
               currentPassword: old-password
               newPassword: new-password-123
+    description: パスワードとcredentialアカウントを同一トランザクションで更新し、全端末のDBセッションを失効させる。成功後は再ログインが必要。
   /api/users:
     get:
       operationId: getUsers
       tags:
-      - Users
+        - Users
       summary: ユーザー一覧を取得
       description: adminのみ。createdAt降順。削除済みを除外し、passwordとsessionVersionを返さない。
       security:
-      - AuthCookie:
-        - admin
+        - AuthCookie:
+            - admin
       responses:
         '200':
           description: 成功
@@ -213,7 +226,7 @@ paths:
                     items:
                       $ref: '#/components/schemas/User'
                 required:
-                - users
+                  - users
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -225,9 +238,9 @@ paths:
     post:
       operationId: createUser
       tags:
-      - Users
+        - Users
       summary: ユーザーを登録
-      description: 公開登録API。存在する部署が必須でroleはuserのみ。削除済みを含むメールの再利用は禁止。passwordを返さない。不正JSON・検証エラーは400。部署統合中は503。
+      description: 公開登録API。存在する部署が必須で、作成するのは承認待ちのuserのみ。管理者がstaffへ変更するまでログインできない。メールは小文字に揃えて保存し、大文字・小文字だけが異なるアドレスも重複とする。削除済みを含むメールの再利用は禁止。passwordを返さない。不正JSON・検証エラーは400。部署統合中は503。
       security: []
       responses:
         '201':
@@ -240,7 +253,7 @@ paths:
                   user:
                     $ref: '#/components/schemas/RegisteredUser'
                 required:
-                - user
+                  - user
         '400':
           $ref: '#/components/responses/BadRequest'
         '503':
@@ -262,12 +275,12 @@ paths:
     put:
       operationId: updateUserRole
       tags:
-      - Users
+        - Users
       summary: ユーザーのロールを変更
-      description: adminのみ。userへの変更は有効なdepartmentIdが必須。userからadminへの昇格時は部署未指定なら所属解除。adminの再保存は所属を維持。統合中は503。
+      description: adminのみ。roleはuser（承認待ち）・staff（部署スタッフ）・admin。承認は登録時の部署を確認してuserからstaffへ変更する。user・staffへの変更は有効なdepartmentIdが必須で、departmentIdを送る場合はadminでも有効な部署を指定する。admin以外からadminへの昇格時は部署未指定なら所属解除。adminの再保存は所属を維持。統合中は503。
       security:
-      - AuthCookie:
-        - admin
+        - AuthCookie:
+            - admin
       responses:
         '200':
           description: 成功
@@ -290,7 +303,7 @@ paths:
         '500':
           $ref: '#/components/responses/ServerError'
       parameters:
-      - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/Id'
       requestBody:
         required: true
         content:
@@ -298,15 +311,16 @@ paths:
             schema:
               $ref: '#/components/schemas/UpdateUserRoleInput'
             example:
-              role: admin
+              role: staff
+              departmentId: 11111111-1111-4111-8111-111111111111
   /api/users/deleted:
     get:
       operationId: getDeletedUsers
-      tags: [Users]
+      tags: [ Users ]
       summary: 削除済みユーザー一覧を取得
       description: adminのみ。passwordとsessionVersionを除外し、createdAt降順で返す。
       security:
-      - AuthCookie: [admin]
+        - AuthCookie: [ admin ]
       responses:
         '200':
           description: 成功
@@ -314,7 +328,7 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [users]
+                required: [ users ]
                 properties:
                   users:
                     type: array
@@ -331,13 +345,13 @@ paths:
   /api/users/{id}:
     delete:
       operationId: deleteUser
-      tags: [Users]
+      tags: [ Users ]
       summary: ユーザーを論理削除
       description: adminのみ。所属を解除し、既存セッションを無効扱いにする。メールは再利用不可。自分自身の削除は400。
       security:
-      - AuthCookie: [admin]
+        - AuthCookie: [ admin ]
       parameters:
-      - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/Id'
       responses:
         '200':
           description: 成功
@@ -360,13 +374,13 @@ paths:
   /api/users/{id}/department:
     put:
       operationId: updateUserDepartment
-      tags: [Users]
+      tags: [ Users ]
       summary: ユーザーの部署を変更
       description: adminのみ。有効な部署への変更のみ許可し、削除済みユーザーは404。
       security:
-      - AuthCookie: [admin]
+        - AuthCookie: [ admin ]
       parameters:
-      - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/Id'
       requestBody:
         required: true
         content:
@@ -395,13 +409,13 @@ paths:
   /api/users/{id}/restore:
     post:
       operationId: restoreUser
-      tags: [Users]
+      tags: [ Users ]
       summary: 削除済みユーザーを復元
-      description: adminのみ。ID・名前・メール・ロール・パスワードを保持する。一般ユーザーは有効な部署必須、管理者は任意。確認時の世代が一致する削除済み行だけを復元し、世代を加算する。削除前のセッションは復活せず再ログインが必要。
+      description: adminのみ。ID・名前・メール・ロール・パスワードを保持する。管理者以外は有効な部署必須、管理者は任意。確認時の世代が一致する削除済み行だけを復元し、世代を加算する。削除前のセッションは復活せず再ログインが必要。
       security:
-      - AuthCookie: [admin]
+        - AuthCookie: [ admin ]
       parameters:
-      - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/Id'
       requestBody:
         required: true
         content:
@@ -419,7 +433,7 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [user, message]
+                required: [ user, message ]
                 properties:
                   user:
                     $ref: '#/components/schemas/User'
@@ -447,7 +461,7 @@ paths:
     post:
       operationId: verifyAccessCode
       tags:
-      - AccessCodes
+        - AccessCodes
       summary: アクセスコードを確認してaccess_tokenを発行
       description: アクセスコードを確認してaccess_tokenを発行
       security: []
@@ -484,12 +498,12 @@ paths:
     get:
       operationId: getAccessCodes
       tags:
-      - AccessCodes
+        - AccessCodes
       summary: 管理用の会期一覧を取得
       description: adminのみ。validFrom降順。
       security:
-      - AuthCookie:
-        - admin
+        - AuthCookie:
+            - admin
       responses:
         '200':
           description: 成功
@@ -503,7 +517,7 @@ paths:
                     items:
                       $ref: '#/components/schemas/AccessCode'
                 required:
-                - codes
+                  - codes
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -513,12 +527,12 @@ paths:
     post:
       operationId: createAccessCode
       tags:
-      - AccessCodes
+        - AccessCodes
       summary: 会期とアクセスコードを作成
       description: 会期とアクセスコードを作成
       security:
-      - AuthCookie:
-        - admin
+        - AuthCookie:
+            - admin
       responses:
         '201':
           description: 成功
@@ -530,7 +544,7 @@ paths:
                   code:
                     $ref: '#/components/schemas/AccessCode'
                 required:
-                - code
+                  - code
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -554,14 +568,15 @@ paths:
     get:
       operationId: getAccessCode
       tags:
-      - AccessCodes
+        - AccessCodes
       summary: 会期詳細を取得
-      description: 有効なaccess_tokenとx-event-idのevent_id一致、または有効なauth_tokenのrole=adminで許可。auth_token(user)単独では不可。
-        auth_token(admin)ではx-event-idは不要。会期トークンの場合はパスidとの一致も必須で、不一致は403。
+      description: 会期トークンではJWTのevent_id・x-event-id・パスIDの一致が必要で、不一致は403。管理者または部署スタッフの有効なDBセッションでも閲覧できる。管理者以外にはid/eventNameだけを返し、アクセスコードは返さない。
       security:
-      - AccessCookie: []
-      - AuthCookie:
-        - admin
+        - AccessCookie: []
+        - AuthCookie:
+            - admin
+        - AuthCookie:
+            - staff
       responses:
         '200':
           description: 成功
@@ -573,7 +588,7 @@ paths:
                   code:
                     $ref: '#/components/schemas/AccessCode'
                 required:
-                - code
+                  - code
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -583,17 +598,17 @@ paths:
         '500':
           $ref: '#/components/responses/ServerError'
       parameters:
-      - $ref: '#/components/parameters/AccessCodeId'
-      - $ref: '#/components/parameters/AccessCodeEventId'
+        - $ref: '#/components/parameters/AccessCodeId'
+        - $ref: '#/components/parameters/AccessCodeEventId'
     delete:
       operationId: deleteAccessCode
       tags:
-      - AccessCodes
+        - AccessCodes
       summary: 会期を削除
       description: adminのみ。参照中の会期などDB削除が失敗した場合、現行use caseは500を返す。
       security:
-      - AuthCookie:
-        - admin
+        - AuthCookie:
+            - admin
       responses:
         '200':
           description: 成功
@@ -612,19 +627,20 @@ paths:
         '500':
           $ref: '#/components/responses/ServerError'
       parameters:
-      - $ref: '#/components/parameters/AccessCodeId'
+        - $ref: '#/components/parameters/AccessCodeId'
   /api/timetable:
     get:
       operationId: getTimetableList
       tags:
-      - Timetable
+        - Timetable
       summary: 時間割一覧を取得
-      description: 有効なaccess_tokenとx-event-idのevent_id一致、または有効なauth_tokenのrole=adminで許可。auth_token(user)単独では不可。
-        startTime昇順。
+      description: 有効なaccess_tokenとx-event-idの会期一致、または管理者・部署スタッフの有効なDBセッションで許可する。会期ヘッダーが必要。
       security:
-      - AccessCookie: []
-      - AuthCookie:
-        - admin
+        - AccessCookie: []
+        - AuthCookie:
+            - admin
+        - AuthCookie:
+            - staff
       responses:
         '200':
           description: 成功
@@ -638,7 +654,7 @@ paths:
                     items:
                       $ref: '#/components/schemas/TimetableItem'
                 required:
-                - items
+                  - items
           headers:
             Cache-Control:
               schema:
@@ -658,17 +674,24 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/ServerError'
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
       parameters:
-      - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/EventId'
     post:
       operationId: createTimetable
       tags:
-      - Timetable
+        - Timetable
       summary: 時間割を作成
-      description: 有効なauth_tokenのrole=adminとx-event-idが必要。ヘッダーのUUID検証をCookie認証より先に行う。 bodyのevent_idはx-event-idと一致すること。
+      description: 管理者または部署スタッフの有効なDBセッションとx-event-idが必要。Cookie認証後にヘッダーのUUIDを検証する。
+        bodyのevent_idはx-event-idと一致すること。
       security:
-      - AuthCookie:
-        - admin
+        - AuthCookie:
+            - admin
+        - AuthCookie:
+            - staff
       responses:
         '201':
           description: 成功
@@ -680,19 +703,19 @@ paths:
                   item:
                     $ref: '#/components/schemas/TimetableItem'
                 required:
-                - item
+                  - item
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: "#/components/responses/Forbidden"
         '503':
-          $ref: '#/components/responses/ServiceUnavailable'
+          $ref: "#/components/responses/ServiceUnavailable"
         '500':
           $ref: '#/components/responses/ServerError'
       parameters:
-      - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/EventId'
       requestBody:
         required: true
         content:
@@ -707,12 +730,14 @@ paths:
     put:
       operationId: updateTimetable
       tags:
-      - Timetable
+        - Timetable
       summary: 時間割を部分更新
-      description: 有効なauth_tokenのrole=adminとx-event-idが必要。ヘッダーのUUID検証をCookie認証より先に行う。 定義済み更新項目を1つ以上指定する。
+      description: 管理者または部署スタッフの有効なDBセッションとx-event-idが必要。Cookie認証後にヘッダーのUUIDを検証する。 定義済み更新項目を1つ以上指定する。
       security:
-      - AuthCookie:
-        - admin
+        - AuthCookie:
+            - admin
+        - AuthCookie:
+            - staff
       responses:
         '200':
           description: 成功
@@ -724,22 +749,22 @@ paths:
                   item:
                     $ref: '#/components/schemas/TimetableItem'
                 required:
-                - item
+                  - item
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: "#/components/responses/Forbidden"
         '503':
-          $ref: '#/components/responses/ServiceUnavailable'
+          $ref: "#/components/responses/ServiceUnavailable"
         '404':
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/ServerError'
       parameters:
-      - $ref: '#/components/parameters/EventId'
-      - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/Id'
       requestBody:
         required: true
         content:
@@ -749,12 +774,14 @@ paths:
     delete:
       operationId: deleteTimetable
       tags:
-      - Timetable
+        - Timetable
       summary: 時間割を削除
-      description: 有効なauth_tokenのrole=adminとx-event-idが必要。ヘッダーのUUID検証をCookie認証より先に行う。
+      description: 管理者または部署スタッフの有効なDBセッションとx-event-idが必要。Cookie認証後にヘッダーのUUIDを検証する。
       security:
-      - AuthCookie:
-        - admin
+        - AuthCookie:
+            - admin
+        - AuthCookie:
+            - staff
       responses:
         '200':
           description: 成功
@@ -767,28 +794,29 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: "#/components/responses/Forbidden"
         '503':
-          $ref: '#/components/responses/ServiceUnavailable'
+          $ref: "#/components/responses/ServiceUnavailable"
         '404':
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/ServerError'
       parameters:
-      - $ref: '#/components/parameters/EventId'
-      - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/Id'
   /api/rooms:
     get:
       operationId: getRoomList
       tags:
-      - Room
+        - Room
       summary: 部屋割り一覧を取得
-      description: 有効なaccess_tokenとx-event-idのevent_id一致、または有効なauth_tokenのrole=adminで許可。auth_token(user)単独では不可。
-        buildingName→floor→roomName昇順。
+      description: 有効なaccess_tokenとx-event-idの会期一致、または管理者・部署スタッフの有効なDBセッションで許可する。会期ヘッダーが必要。
       security:
-      - AccessCookie: []
-      - AuthCookie:
-        - admin
+        - AccessCookie: []
+        - AuthCookie:
+            - admin
+        - AuthCookie:
+            - staff
       responses:
         '200':
           description: 成功
@@ -802,7 +830,7 @@ paths:
                     items:
                       $ref: '#/components/schemas/Room'
                 required:
-                - rooms
+                  - rooms
           headers:
             Cache-Control:
               schema:
@@ -822,17 +850,24 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/ServerError'
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
       parameters:
-      - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/EventId'
     post:
       operationId: createRoom
       tags:
-      - Room
+        - Room
       summary: 部屋割りを作成
-      description: 有効なauth_tokenのrole=adminとx-event-idが必要。ヘッダーのUUID検証をCookie認証より先に行う。 bodyのevent_idはx-event-idと一致すること。
+      description: 管理者または部署スタッフの有効なDBセッションとx-event-idが必要。Cookie認証後にヘッダーのUUIDを検証する。
+        bodyのevent_idはx-event-idと一致すること。
       security:
-      - AuthCookie:
-        - admin
+        - AuthCookie:
+            - admin
+        - AuthCookie:
+            - staff
       responses:
         '201':
           description: 成功
@@ -844,19 +879,19 @@ paths:
                   room:
                     $ref: '#/components/schemas/Room'
                 required:
-                - room
+                  - room
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: "#/components/responses/Forbidden"
         '503':
-          $ref: '#/components/responses/ServiceUnavailable'
+          $ref: "#/components/responses/ServiceUnavailable"
         '500':
           $ref: '#/components/responses/ServerError'
       parameters:
-      - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/EventId'
       requestBody:
         required: true
         content:
@@ -874,12 +909,14 @@ paths:
     put:
       operationId: updateRoom
       tags:
-      - Room
+        - Room
       summary: 部屋割りを部分更新
-      description: 有効なauth_tokenのrole=adminとx-event-idが必要。ヘッダーのUUID検証をCookie認証より先に行う。 定義済み更新項目を1つ以上指定する。
+      description: 管理者または部署スタッフの有効なDBセッションとx-event-idが必要。Cookie認証後にヘッダーのUUIDを検証する。 定義済み更新項目を1つ以上指定する。
       security:
-      - AuthCookie:
-        - admin
+        - AuthCookie:
+            - admin
+        - AuthCookie:
+            - staff
       responses:
         '200':
           description: 成功
@@ -891,22 +928,22 @@ paths:
                   room:
                     $ref: '#/components/schemas/Room'
                 required:
-                - room
+                  - room
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: "#/components/responses/Forbidden"
         '503':
-          $ref: '#/components/responses/ServiceUnavailable'
+          $ref: "#/components/responses/ServiceUnavailable"
         '404':
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/ServerError'
       parameters:
-      - $ref: '#/components/parameters/EventId'
-      - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/Id'
       requestBody:
         required: true
         content:
@@ -916,12 +953,14 @@ paths:
     delete:
       operationId: deleteRoom
       tags:
-      - Room
+        - Room
       summary: 部屋割りを削除
-      description: 有効なauth_tokenのrole=adminとx-event-idが必要。ヘッダーのUUID検証をCookie認証より先に行う。
+      description: 管理者または部署スタッフの有効なDBセッションとx-event-idが必要。Cookie認証後にヘッダーのUUIDを検証する。
       security:
-      - AuthCookie:
-        - admin
+        - AuthCookie:
+            - admin
+        - AuthCookie:
+            - staff
       responses:
         '200':
           description: 成功
@@ -934,28 +973,29 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: "#/components/responses/Forbidden"
         '503':
-          $ref: '#/components/responses/ServiceUnavailable'
+          $ref: "#/components/responses/ServiceUnavailable"
         '404':
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/ServerError'
       parameters:
-      - $ref: '#/components/parameters/EventId'
-      - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/Id'
   /api/programs:
     get:
       operationId: getProgramList
       tags:
-      - Program
+        - Program
       summary: 企画一覧を取得
-      description: 有効なaccess_tokenとx-event-idのevent_id一致、または有効なauth_tokenのrole=adminで許可。auth_token(user)単独では不可。
-        startTime昇順。
+      description: 有効なaccess_tokenとx-event-idの会期一致、または管理者・部署スタッフの有効なDBセッションで許可する。会期ヘッダーが必要。
       security:
-      - AccessCookie: []
-      - AuthCookie:
-        - admin
+        - AccessCookie: []
+        - AuthCookie:
+            - admin
+        - AuthCookie:
+            - staff
       responses:
         '200':
           description: 成功
@@ -969,7 +1009,7 @@ paths:
                     items:
                       $ref: '#/components/schemas/Program'
                 required:
-                - programs
+                  - programs
           headers:
             Cache-Control:
               schema:
@@ -989,17 +1029,24 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/ServerError'
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
       parameters:
-      - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/EventId'
     post:
       operationId: createProgram
       tags:
-      - Program
+        - Program
       summary: 企画を作成
-      description: 有効なauth_tokenのrole=adminとx-event-idが必要。ヘッダーのUUID検証をCookie認証より先に行う。 bodyのevent_idはx-event-idと一致すること。
+      description: 管理者または部署スタッフの有効なDBセッションとx-event-idが必要。Cookie認証後にヘッダーのUUIDを検証する。
+        bodyのevent_idはx-event-idと一致すること。
       security:
-      - AuthCookie:
-        - admin
+        - AuthCookie:
+            - admin
+        - AuthCookie:
+            - staff
       responses:
         '201':
           description: 成功
@@ -1011,17 +1058,19 @@ paths:
                   program:
                     $ref: '#/components/schemas/Program'
                 required:
-                - program
+                  - program
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: "#/components/responses/Forbidden"
         '500':
           $ref: '#/components/responses/ServerError'
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
       parameters:
-      - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/EventId'
       requestBody:
         required: true
         content:
@@ -1038,12 +1087,14 @@ paths:
     put:
       operationId: updateProgram
       tags:
-      - Program
+        - Program
       summary: 企画を部分更新
-      description: 有効なauth_tokenのrole=adminとx-event-idが必要。ヘッダーのUUID検証をCookie認証より先に行う。 定義済み更新項目を1つ以上指定する。
+      description: 管理者または部署スタッフの有効なDBセッションとx-event-idが必要。Cookie認証後にヘッダーのUUIDを検証する。 定義済み更新項目を1つ以上指定する。
       security:
-      - AuthCookie:
-        - admin
+        - AuthCookie:
+            - admin
+        - AuthCookie:
+            - staff
       responses:
         '200':
           description: 成功
@@ -1055,20 +1106,22 @@ paths:
                   program:
                     $ref: '#/components/schemas/Program'
                 required:
-                - program
+                  - program
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: "#/components/responses/Forbidden"
         '404':
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/ServerError'
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
       parameters:
-      - $ref: '#/components/parameters/EventId'
-      - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/Id'
       requestBody:
         required: true
         content:
@@ -1078,12 +1131,14 @@ paths:
     delete:
       operationId: deleteProgram
       tags:
-      - Program
+        - Program
       summary: 企画を削除
-      description: 有効なauth_tokenのrole=adminとx-event-idが必要。ヘッダーのUUID検証をCookie認証より先に行う。
+      description: 管理者または部署スタッフの有効なDBセッションとx-event-idが必要。Cookie認証後にヘッダーのUUIDを検証する。
       security:
-      - AuthCookie:
-        - admin
+        - AuthCookie:
+            - admin
+        - AuthCookie:
+            - staff
       responses:
         '200':
           description: 成功
@@ -1096,24 +1151,29 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: "#/components/responses/Forbidden"
         '404':
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/ServerError'
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
       parameters:
-      - $ref: '#/components/parameters/EventId'
-      - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/Id'
   /api/programs/upload:
     post:
       operationId: uploadProgramImage
       tags:
-      - Program
+        - Program
       summary: 企画の画像をアップロード
-      description: 有効なauth_tokenのrole=adminとx-event-idが必要。ヘッダーのUUID検証をCookie認証より先に行う。 multipartのfileはFile必須。受信バイナリをそのままR2に保存し、MIME型/サイズの独自制限や画像変換は行わない。
+      description: 管理者または部署スタッフの有効なDBセッションとx-event-idが必要。Cookie認証後にヘッダーのUUIDを検証する。
+        multipartのfileはFile必須。受信バイナリをそのままR2に保存し、MIME型/サイズの独自制限や画像変換は行わない。
       security:
-      - AuthCookie:
-        - admin
+        - AuthCookie:
+            - admin
+        - AuthCookie:
+            - staff
       responses:
         '200':
           description: 成功
@@ -1126,11 +1186,13 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: "#/components/responses/Forbidden"
         '500':
           $ref: '#/components/responses/ServerError'
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
       parameters:
-      - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/EventId'
       requestBody:
         required: true
         content:
@@ -1144,10 +1206,14 @@ paths:
     get:
       operationId: getShopItemList
       tags:
-      - ShopItem
+        - ShopItem
       summary: 販売物一覧を取得
-      description: 全会期共通の部署をname昇順で返す。登録時にも使うため認証と会期指定は不要。
-      security: []
+      description: 有効なaccess_tokenとx-event-idの会期一致、または管理者・部署スタッフの有効なDBセッションで許可する。会期ヘッダーが必要。
+      security:
+        - AuthCookie:
+            - admin
+        - AuthCookie:
+            - staff
       responses:
         '200':
           description: 成功
@@ -1161,7 +1227,7 @@ paths:
                     items:
                       $ref: '#/components/schemas/ShopItem'
                 required:
-                - items
+                  - items
           headers:
             Cache-Control:
               schema:
@@ -1181,17 +1247,24 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/ServerError'
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
       parameters:
-      - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/EventId'
     post:
       operationId: createShopItem
       tags:
-      - ShopItem
+        - ShopItem
       summary: 販売物を作成
-      description: 有効なauth_tokenのrole=adminとx-event-idが必要。ヘッダーのUUID検証をCookie認証より先に行う。 bodyのevent_idはx-event-idと一致すること。
+      description: 管理者または部署スタッフの有効なDBセッションとx-event-idが必要。Cookie認証後にヘッダーのUUIDを検証する。
+        bodyのevent_idはx-event-idと一致すること。
       security:
-      - AuthCookie:
-        - admin
+        - AuthCookie:
+            - admin
+        - AuthCookie:
+            - staff
       responses:
         '201':
           description: 成功
@@ -1203,17 +1276,19 @@ paths:
                   item:
                     $ref: '#/components/schemas/ShopItem'
                 required:
-                - item
+                  - item
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: "#/components/responses/Forbidden"
         '500':
           $ref: '#/components/responses/ServerError'
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
       parameters:
-      - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/EventId'
       requestBody:
         required: true
         content:
@@ -1229,12 +1304,14 @@ paths:
     put:
       operationId: updateShopItem
       tags:
-      - ShopItem
+        - ShopItem
       summary: 販売物を部分更新
-      description: 有効なauth_tokenのrole=adminとx-event-idが必要。ヘッダーのUUID検証をCookie認証より先に行う。 定義済み更新項目を1つ以上指定する。
+      description: 管理者または部署スタッフの有効なDBセッションとx-event-idが必要。Cookie認証後にヘッダーのUUIDを検証する。 定義済み更新項目を1つ以上指定する。
       security:
-      - AuthCookie:
-        - admin
+        - AuthCookie:
+            - admin
+        - AuthCookie:
+            - staff
       responses:
         '200':
           description: 成功
@@ -1246,20 +1323,22 @@ paths:
                   item:
                     $ref: '#/components/schemas/ShopItem'
                 required:
-                - item
+                  - item
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: "#/components/responses/Forbidden"
         '404':
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/ServerError'
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
       parameters:
-      - $ref: '#/components/parameters/EventId'
-      - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/Id'
       requestBody:
         required: true
         content:
@@ -1269,12 +1348,14 @@ paths:
     delete:
       operationId: deleteShopItem
       tags:
-      - ShopItem
+        - ShopItem
       summary: 販売物を削除
-      description: 有効なauth_tokenのrole=adminとx-event-idが必要。ヘッダーのUUID検証をCookie認証より先に行う。
+      description: 管理者または部署スタッフの有効なDBセッションとx-event-idが必要。Cookie認証後にヘッダーのUUIDを検証する。
       security:
-      - AuthCookie:
-        - admin
+        - AuthCookie:
+            - admin
+        - AuthCookie:
+            - staff
       responses:
         '200':
           description: 成功
@@ -1287,24 +1368,29 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: "#/components/responses/Forbidden"
         '404':
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/ServerError'
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
       parameters:
-      - $ref: '#/components/parameters/EventId'
-      - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/Id'
   /api/shop-items/upload:
     post:
       operationId: uploadShopItemImage
       tags:
-      - ShopItem
+        - ShopItem
       summary: 販売物の画像をアップロード
-      description: 有効なauth_tokenのrole=adminとx-event-idが必要。ヘッダーのUUID検証をCookie認証より先に行う。 multipartのfileはFile必須。受信バイナリをそのままR2に保存し、MIME型/サイズの独自制限や画像変換は行わない。
+      description: 管理者または部署スタッフの有効なDBセッションとx-event-idが必要。Cookie認証後にヘッダーのUUIDを検証する。
+        multipartのfileはFile必須。受信バイナリをそのままR2に保存し、MIME型/サイズの独自制限や画像変換は行わない。
       security:
-      - AuthCookie:
-        - admin
+        - AuthCookie:
+            - admin
+        - AuthCookie:
+            - staff
       responses:
         '200':
           description: 成功
@@ -1317,11 +1403,13 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: "#/components/responses/Forbidden"
         '500':
           $ref: '#/components/responses/ServerError'
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
       parameters:
-      - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/EventId'
       requestBody:
         required: true
         content:
@@ -1335,14 +1423,10 @@ paths:
     get:
       operationId: getDepartmentList
       tags:
-      - Department
+        - Department
       summary: 部署一覧を取得
-      description: 有効なaccess_tokenとx-event-idのevent_id一致、または有効なauth_tokenのrole=adminで許可。auth_token(user)単独では不可。
-        name昇順。
-      security:
-      - AccessCookie: []
-      - AuthCookie:
-        - admin
+      description: 認証・会期指定不要。全会期共通の部署をname昇順で返す。公開登録画面の部署候補にも使う。
+      security: []
       responses:
         '200':
           description: 成功
@@ -1356,18 +1440,18 @@ paths:
                     items:
                       $ref: '#/components/schemas/Department'
                 required:
-                - departments
+                  - departments
         '500':
           $ref: '#/components/responses/ServerError'
     post:
       operationId: createDepartment
       tags:
-      - Department
+        - Department
       summary: 部署を作成
       description: adminのみ。会期指定不要。部署名は全体で一意。重複は409、統合中は503。
       security:
-      - AuthCookie:
-        - admin
+        - AuthCookie:
+            - admin
       responses:
         '201':
           description: 成功
@@ -1379,7 +1463,7 @@ paths:
                   department:
                     $ref: '#/components/schemas/Department'
                 required:
-                - department
+                  - department
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -1404,12 +1488,12 @@ paths:
     put:
       operationId: updateDepartment
       tags:
-      - Department
+        - Department
       summary: 部署を部分更新
       description: adminのみ。会期指定不要。定義済み更新項目を1つ以上指定する。重複名は409、統合中は503。
       security:
-      - AuthCookie:
-        - admin
+        - AuthCookie:
+            - admin
       responses:
         '200':
           description: 成功
@@ -1421,7 +1505,7 @@ paths:
                   department:
                     $ref: '#/components/schemas/Department'
                 required:
-                - department
+                  - department
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -1437,7 +1521,7 @@ paths:
         '500':
           $ref: '#/components/responses/ServerError'
       parameters:
-      - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/Id'
       requestBody:
         required: true
         content:
@@ -1447,12 +1531,12 @@ paths:
     delete:
       operationId: deleteDepartment
       tags:
-      - Department
+        - Department
       summary: 部署を削除
       description: adminのみ。会期指定不要。ユーザー・部屋・タイムテーブルから参照中は409。統合中は503。
       security:
-      - AuthCookie:
-        - admin
+        - AuthCookie:
+            - admin
       responses:
         '200':
           description: 成功
@@ -1475,19 +1559,20 @@ paths:
         '500':
           $ref: '#/components/responses/ServerError'
       parameters:
-      - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/Id'
   /api/others:
     get:
       operationId: getOtherItemList
       tags:
-      - OtherItem
+        - OtherItem
       summary: その他情報一覧を取得
-      description: 有効なaccess_tokenとx-event-idのevent_id一致、または有効なauth_tokenのrole=adminで許可。auth_token(user)単独では不可。
-        displayOrder昇順。
+      description: 有効なaccess_tokenとx-event-idの会期一致、または管理者・部署スタッフの有効なDBセッションで許可する。会期ヘッダーが必要。
       security:
-      - AccessCookie: []
-      - AuthCookie:
-        - admin
+        - AccessCookie: []
+        - AuthCookie:
+            - admin
+        - AuthCookie:
+            - staff
       responses:
         '200':
           description: 成功
@@ -1501,7 +1586,7 @@ paths:
                     items:
                       $ref: '#/components/schemas/OtherItem'
                 required:
-                - items
+                  - items
           headers:
             Cache-Control:
               schema:
@@ -1521,17 +1606,24 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/ServerError'
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
       parameters:
-      - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/EventId'
     post:
       operationId: createOtherItem
       tags:
-      - OtherItem
+        - OtherItem
       summary: その他情報を作成
-      description: 有効なauth_tokenのrole=adminとx-event-idが必要。ヘッダーのUUID検証をCookie認証より先に行う。 bodyのevent_idはx-event-idと一致すること。
+      description: 管理者または部署スタッフの有効なDBセッションとx-event-idが必要。Cookie認証後にヘッダーのUUIDを検証する。
+        bodyのevent_idはx-event-idと一致すること。
       security:
-      - AuthCookie:
-        - admin
+        - AuthCookie:
+            - admin
+        - AuthCookie:
+            - staff
       responses:
         '201':
           description: 成功
@@ -1543,17 +1635,19 @@ paths:
                   item:
                     $ref: '#/components/schemas/OtherItem'
                 required:
-                - item
+                  - item
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: "#/components/responses/Forbidden"
         '500':
           $ref: '#/components/responses/ServerError'
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
       parameters:
-      - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/EventId'
       requestBody:
         required: true
         content:
@@ -1569,12 +1663,14 @@ paths:
     put:
       operationId: updateOtherItem
       tags:
-      - OtherItem
+        - OtherItem
       summary: その他情報を部分更新
-      description: 有効なauth_tokenのrole=adminとx-event-idが必要。ヘッダーのUUID検証をCookie認証より先に行う。 定義済み更新項目を1つ以上指定する。
+      description: 管理者または部署スタッフの有効なDBセッションとx-event-idが必要。Cookie認証後にヘッダーのUUIDを検証する。 定義済み更新項目を1つ以上指定する。
       security:
-      - AuthCookie:
-        - admin
+        - AuthCookie:
+            - admin
+        - AuthCookie:
+            - staff
       responses:
         '200':
           description: 成功
@@ -1586,20 +1682,22 @@ paths:
                   item:
                     $ref: '#/components/schemas/OtherItem'
                 required:
-                - item
+                  - item
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: "#/components/responses/Forbidden"
         '404':
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/ServerError'
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
       parameters:
-      - $ref: '#/components/parameters/EventId'
-      - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/Id'
       requestBody:
         required: true
         content:
@@ -1609,12 +1707,14 @@ paths:
     delete:
       operationId: deleteOtherItem
       tags:
-      - OtherItem
+        - OtherItem
       summary: その他情報を削除
-      description: 有効なauth_tokenのrole=adminとx-event-idが必要。ヘッダーのUUID検証をCookie認証より先に行う。
+      description: 管理者または部署スタッフの有効なDBセッションとx-event-idが必要。Cookie認証後にヘッダーのUUIDを検証する。
       security:
-      - AuthCookie:
-        - admin
+        - AuthCookie:
+            - admin
+        - AuthCookie:
+            - staff
       responses:
         '200':
           description: 成功
@@ -1627,24 +1727,29 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: "#/components/responses/Forbidden"
         '404':
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/ServerError'
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
       parameters:
-      - $ref: '#/components/parameters/EventId'
-      - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/Id'
   /api/others/upload:
     post:
       operationId: uploadOtherItemImage
       tags:
-      - OtherItem
+        - OtherItem
       summary: その他情報の画像をアップロード
-      description: 有効なauth_tokenのrole=adminとx-event-idが必要。ヘッダーのUUID検証をCookie認証より先に行う。 multipartのfileはFile必須。受信バイナリをそのままR2に保存し、MIME型/サイズの独自制限や画像変換は行わない。
+      description: 管理者または部署スタッフの有効なDBセッションとx-event-idが必要。Cookie認証後にヘッダーのUUIDを検証する。
+        multipartのfileはFile必須。受信バイナリをそのままR2に保存し、MIME型/サイズの独自制限や画像変換は行わない。
       security:
-      - AuthCookie:
-        - admin
+        - AuthCookie:
+            - admin
+        - AuthCookie:
+            - staff
       responses:
         '200':
           description: 成功
@@ -1657,11 +1762,13 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: "#/components/responses/Forbidden"
         '500':
           $ref: '#/components/responses/ServerError'
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
       parameters:
-      - $ref: '#/components/parameters/EventId'
+        - $ref: '#/components/parameters/EventId'
       requestBody:
         required: true
         content:
@@ -1675,14 +1782,15 @@ paths:
     get:
       operationId: searchContent
       tags:
-      - Search
+        - Search
       summary: 会期内のコンテンツを横断検索
-      description: 有効なaccess_tokenとx-event-idのevent_id一致、または有効なauth_tokenのrole=adminで許可。auth_token(user)単独では不可。
-        キーワードをtrimし、空文字は拒否。
+      description: 有効なaccess_tokenとx-event-idの会期一致、または管理者・部署スタッフの有効なDBセッションで許可する。会期ヘッダーが必要。
       security:
-      - AccessCookie: []
-      - AuthCookie:
-        - admin
+        - AccessCookie: []
+        - AuthCookie:
+            - admin
+        - AuthCookie:
+            - staff
       responses:
         '200':
           description: 成功
@@ -1702,37 +1810,42 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/ServerError'
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
       parameters:
-      - $ref: '#/components/parameters/EventId'
-      - name: q
-        in: query
-        required: true
-        schema:
-          type: string
-          minLength: 1
-          pattern: \S
-        description: 検索語。前後空白を除去し、空白だけの入力を拒否する。
-        example: 設営
+        - $ref: '#/components/parameters/EventId'
+        - name: q
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            pattern: \S
+          description: 検索語。前後空白を除去し、空白だけの入力を拒否する。
+          example: 設営
   /assets/{key}:
     get:
       operationId: getAsset
       tags:
-      - Assets
+        - Assets
       summary: ローカルBackendのR2画像配信
-      description: Honoの /assets/* を表現する。keyは階層を含むR2キーで、実装は残りのパス全体を使用する。OpenAPIの単一path parameterだけではcatch-allのルーティングを保証できない。本番画像URLはSHOP_ITEM_ASSET_BASE_URLから構成し、このローカル配信URLとは区別する。
+      description: Honoの /assets/* を表現する。keyは階層を含むR2キーで、実装は残りのパス全体を使用する。OpenAPIの単一path
+        parameterだけではcatch-allのルーティングを保証できない。本番画像URLはSHOP_ITEM_ASSET_BASE_URLから構成し、このローカル配信URLとは区別する。
       x-hono-path: /assets/*
       servers:
-      - url: http://localhost:8080
-        description: ローカルBackendの配信ルート
+        - url: http://localhost:8080
+          description: ローカルBackendの配信ルート
       security: []
       parameters:
-      - name: key
-        in: path
-        required: true
-        schema:
-          type: string
-          minLength: 1
-        description: 'R2キー（例: programs/<eventId>/<file>.webp）。階層パスの扱いはクライアントツール側で確認する。'
+        - name: key
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+          description: 'R2キー（例: programs/<eventId>/<file>.webp）。階層パスの扱いはクライアントツール側で確認する。'
       responses:
         '200':
           description: R2オブジェクトをそのまま返す。Content-Typeは保存されたhttpMetadata、未設定ならapplication/octet-stream。
@@ -1753,13 +1866,57 @@ paths:
               example: 404 Not Found
         '500':
           $ref: '#/components/responses/ServerError'
+  /api/events:
+    get:
+      operationId: getEvents
+      tags:
+        - AccessCodes
+      summary: スタッフ向け会期一覧を取得
+      description: 管理者・部署スタッフ向け。id/eventNameのみを返し、アクセスコードは含めない。
+      security:
+        - AuthCookie:
+            - admin
+        - AuthCookie:
+            - staff
+      responses:
+        "200":
+          description: 会期一覧
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - events
+                properties:
+                  events:
+                    type: array
+                    items:
+                      type: object
+                      required:
+                        - id
+                        - eventName
+                      properties:
+                        id:
+                          type: string
+                          format: uuid
+                        eventName:
+                          type: string
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/ServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 components:
   securitySchemes:
     AuthCookie:
       type: apiKey
       in: cookie
       name: auth_token
-      description: HS256 JWT。role=adminが必要なoperationではsecurity requirementにadminを指定する。BearerヘッダーではなくCookieで送る。
+      description: Better
+        Authの署名付きDBセッションCookie。有効期限は7日、自動延長とCookieキャッシュは無効。BearerヘッダーではなくCookieで送信する。admin/staffは必要なアプリのロールを示す。承認待ちのuserはセッションを作れない。
     AccessCookie:
       type: apiKey
       in: cookie
@@ -1861,8 +2018,8 @@ components:
           type: string
           minLength: 1
       required:
-      - email
-      - password
+        - email
+        - password
     ChangePasswordInput:
       type: object
       properties:
@@ -1872,9 +2029,10 @@ components:
         newPassword:
           type: string
           minLength: 8
+          maxLength: 128
       required:
-      - currentPassword
-      - newPassword
+        - currentPassword
+        - newPassword
     CreateUserInput:
       type: object
       properties:
@@ -1889,6 +2047,7 @@ components:
         password:
           type: string
           minLength: 8
+          maxLength: 128
         role:
           default: user
           type: string
@@ -1897,32 +2056,35 @@ components:
           type: string
           format: uuid
       required:
-      - name
-      - email
-      - password
-      - departmentId
-      description: 公開登録で管理者を指定できない。部署の存在はDBで検証する。
+        - name
+        - email
+        - password
+        - departmentId
+      description: 公開登録で作れるのは承認待ちのuserのみで、staff・adminは指定できない。emailは小文字に揃えて保存する。部署の存在はDBで検証する。
     UpdateUserRoleInput:
       type: object
       properties:
         role:
           type: string
           enum:
-          - user
-          - admin
+            - user
+            - staff
+            - admin
         departmentId:
           type: string
           format: uuid
       required:
-      - role
+        - role
       allOf:
-      - if:
-          properties:
-            role:
-              const: user
-        then:
-          required:
-          - departmentId
+        - if:
+            properties:
+              role:
+                enum:
+                  - user
+                  - staff
+          then:
+            required:
+              - departmentId
     VerifyAccessCodeInput:
       type: object
       properties:
@@ -1931,7 +2093,7 @@ components:
           minLength: 1
           maxLength: 50
       required:
-      - code
+        - code
     CreateAccessCodeInput:
       type: object
       properties:
@@ -1952,10 +2114,10 @@ components:
           format: date-time
           pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z))$
       required:
-      - code
-      - eventName
-      - validFrom
-      - validTo
+        - code
+        - eventName
+        - validFrom
+        - validTo
       description: validToはvalidFromより後。日時文字列はUTC（Z）のZod datetime条件に従う。
     CreateTimetableInput:
       type: object
@@ -1982,9 +2144,9 @@ components:
           maxLength: 255
         description:
           anyOf:
-          - type: string
-            maxLength: 2000
-          - type: 'null'
+            - type: string
+              maxLength: 2000
+            - type: 'null'
         is_public:
           default: true
           type: boolean
@@ -1996,23 +2158,23 @@ components:
             format: uuid
             pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
       required:
-      - event_id
-      - title
-      - start_time
+        - event_id
+        - title
+        - start_time
       description: end_time省略時はstart_timeを使用。終了は開始以降。is_public=falseの場合、department_idsが1件以上必要。部署タグは全会期共通の部署から指定する。
       allOf:
-      - if:
-          properties:
-            is_public:
-              const: false
-          required:
-          - is_public
-        then:
-          properties:
-            department_ids:
-              minItems: 1
-          required:
-          - department_ids
+        - if:
+            properties:
+              is_public:
+                const: false
+            required:
+              - is_public
+          then:
+            properties:
+              department_ids:
+                minItems: 1
+            required:
+              - department_ids
     UpdateTimetableInput:
       type: object
       properties:
@@ -2033,9 +2195,9 @@ components:
           maxLength: 255
         description:
           anyOf:
-          - type: string
-            maxLength: 2000
-          - type: 'null'
+            - type: string
+              maxLength: 2000
+            - type: 'null'
         is_public:
           type: boolean
         department_ids:
@@ -2045,33 +2207,34 @@ components:
             format: uuid
             pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
       anyOf:
-      - required:
-        - title
-      - required:
-        - start_time
-      - required:
-        - end_time
-      - required:
-        - location
-      - required:
-        - description
-      - required:
-        - is_public
-      - required:
-        - department_ids
-      description: 定義済み更新項目を1つ以上指定する。未知のキーはZodが除去するため、未知のキーだけでは更新できない。 更新後の終了は開始以降。全体向けか部署タグの少なくとも一方を有効にし、既存値との組合せも検証する。
+        - required:
+            - title
+        - required:
+            - start_time
+        - required:
+            - end_time
+        - required:
+            - location
+        - required:
+            - description
+        - required:
+            - is_public
+        - required:
+            - department_ids
+      description: 定義済み更新項目を1つ以上指定する。未知のキーはZodが除去するため、未知のキーだけでは更新できない。
+        更新後の終了は開始以降。全体向けか部署タグの少なくとも一方を有効にし、既存値との組合せも検証する。
       allOf:
-      - if:
-          properties:
-            is_public:
-              const: false
-          required:
-          - is_public
-          - department_ids
-        then:
-          properties:
-            department_ids:
-              minItems: 1
+        - if:
+            properties:
+              is_public:
+                const: false
+            required:
+              - is_public
+              - department_ids
+          then:
+            properties:
+              department_ids:
+                minItems: 1
     CreateRoomInput:
       type: object
       properties:
@@ -2093,15 +2256,15 @@ components:
           maxLength: 255
         pre_day_manager_id:
           anyOf:
-          - type: string
-            format: uuid
-            pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
-          - type: 'null'
+            - type: string
+              format: uuid
+              pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+            - type: 'null'
         pre_day_purpose:
           anyOf:
-          - type: string
-            maxLength: 255
-          - type: 'null'
+            - type: string
+              maxLength: 255
+            - type: 'null'
         day_manager_id:
           type: string
           format: uuid
@@ -2112,16 +2275,16 @@ components:
           maxLength: 255
         notes:
           anyOf:
-          - type: string
-            maxLength: 2000
-          - type: 'null'
+            - type: string
+              maxLength: 2000
+            - type: 'null'
       required:
-      - event_id
-      - building_name
-      - floor
-      - room_name
-      - day_manager_id
-      - day_purpose
+        - event_id
+        - building_name
+        - floor
+        - room_name
+        - day_manager_id
+        - day_purpose
     UpdateRoomInput:
       type: object
       properties:
@@ -2139,15 +2302,15 @@ components:
           maxLength: 255
         pre_day_manager_id:
           anyOf:
-          - type: string
-            format: uuid
-            pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
-          - type: 'null'
+            - type: string
+              format: uuid
+              pattern: ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$
+            - type: 'null'
         pre_day_purpose:
           anyOf:
-          - type: string
-            maxLength: 255
-          - type: 'null'
+            - type: string
+              maxLength: 255
+            - type: 'null'
         day_manager_id:
           type: string
           format: uuid
@@ -2158,26 +2321,26 @@ components:
           maxLength: 255
         notes:
           anyOf:
-          - type: string
-            maxLength: 2000
-          - type: 'null'
+            - type: string
+              maxLength: 2000
+            - type: 'null'
       anyOf:
-      - required:
-        - building_name
-      - required:
-        - floor
-      - required:
-        - room_name
-      - required:
-        - pre_day_manager_id
-      - required:
-        - pre_day_purpose
-      - required:
-        - day_manager_id
-      - required:
-        - day_purpose
-      - required:
-        - notes
+        - required:
+            - building_name
+        - required:
+            - floor
+        - required:
+            - room_name
+        - required:
+            - pre_day_manager_id
+        - required:
+            - pre_day_purpose
+        - required:
+            - day_manager_id
+        - required:
+            - day_purpose
+        - required:
+            - notes
       description: 定義済み更新項目を1つ以上指定する。未知のキーはZodが除去するため、未知のキーだけでは更新できない。
     CreateProgramInput:
       type: object
@@ -2204,21 +2367,21 @@ components:
           pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z))$
         description:
           anyOf:
-          - type: string
-            maxLength: 2000
-          - type: 'null'
+            - type: string
+              maxLength: 2000
+            - type: 'null'
         image_key:
           anyOf:
-          - type: string
-            minLength: 1
-            maxLength: 512
-          - type: 'null'
+            - type: string
+              minLength: 1
+              maxLength: 512
+            - type: 'null'
       required:
-      - event_id
-      - name
-      - location
-      - start_time
-      - end_time
+        - event_id
+        - name
+        - location
+        - start_time
+        - end_time
       description: ' 終了時刻は開始時刻より後。image_keyはnullまたは programs/{x-event-id}/ で始まるキー。更新時は既存時刻と合わせて比較する。'
     UpdateProgramInput:
       type: object
@@ -2241,28 +2404,28 @@ components:
           pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z))$
         description:
           anyOf:
-          - type: string
-            maxLength: 2000
-          - type: 'null'
+            - type: string
+              maxLength: 2000
+            - type: 'null'
         image_key:
           anyOf:
-          - type: string
-            minLength: 1
-            maxLength: 512
-          - type: 'null'
+            - type: string
+              minLength: 1
+              maxLength: 512
+            - type: 'null'
       anyOf:
-      - required:
-        - name
-      - required:
-        - location
-      - required:
-        - start_time
-      - required:
-        - end_time
-      - required:
-        - description
-      - required:
-        - image_key
+        - required:
+            - name
+        - required:
+            - location
+        - required:
+            - start_time
+        - required:
+            - end_time
+        - required:
+            - description
+        - required:
+            - image_key
       description: 定義済み更新項目を1つ以上指定する。未知のキーはZodが除去するため、未知のキーだけでは更新できない。 終了時刻は開始時刻より後。image_keyはnullまたは
         programs/{x-event-id}/ で始まるキー。更新時は既存時刻と合わせて比較する。
     CreateShopItemInput:
@@ -2282,18 +2445,18 @@ components:
           maximum: 9007199254740991
         description:
           anyOf:
-          - type: string
-            maxLength: 2000
-          - type: 'null'
+            - type: string
+              maxLength: 2000
+            - type: 'null'
         image_key:
           type: string
           minLength: 1
           maxLength: 512
       required:
-      - event_id
-      - name
-      - price
-      - image_key
+        - event_id
+        - name
+        - price
+        - image_key
       description: ' image_keyはshop-items/{x-event-id}/で始まるキー。'
     UpdateShopItemInput:
       type: object
@@ -2308,22 +2471,22 @@ components:
           maximum: 9007199254740991
         description:
           anyOf:
-          - type: string
-            maxLength: 2000
-          - type: 'null'
+            - type: string
+              maxLength: 2000
+            - type: 'null'
         image_key:
           type: string
           minLength: 1
           maxLength: 512
       anyOf:
-      - required:
-        - name
-      - required:
-        - price
-      - required:
-        - description
-      - required:
-        - image_key
+        - required:
+            - name
+        - required:
+            - price
+        - required:
+            - description
+        - required:
+            - image_key
       description: 定義済み更新項目を1つ以上指定する。未知のキーはZodが除去するため、未知のキーだけでは更新できない。 image_keyはshop-items/{x-event-id}/で始まるキー。
     CreateDepartmentInput:
       type: object
@@ -2333,10 +2496,10 @@ components:
           minLength: 1
           maxLength: 255
       required:
-      - name
+        - name
     DepartmentAssignmentInput:
       type: object
-      required: [departmentId]
+      required: [ departmentId ]
       properties:
         departmentId:
           type: string
@@ -2349,8 +2512,8 @@ components:
           minLength: 1
           maxLength: 255
       anyOf:
-      - required:
-        - name
+        - required:
+            - name
       description: 定義済み更新項目を1つ以上指定する。未知のキーはZodが除去するため、未知のキーだけでは更新できない。
     CreateOtherItemInput:
       type: object
@@ -2368,19 +2531,19 @@ components:
           minLength: 1
         image_key:
           anyOf:
-          - type: string
-            minLength: 1
-            maxLength: 512
-          - type: 'null'
+            - type: string
+              minLength: 1
+              maxLength: 512
+            - type: 'null'
         display_order:
           type: integer
           minimum: 0
           maximum: 9007199254740991
       required:
-      - event_id
-      - title
-      - content
-      - display_order
+        - event_id
+        - title
+        - content
+        - display_order
       description: ' image_keyはothers/{x-event-id}/で始まるキー。'
     UpdateOtherItemInput:
       type: object
@@ -2394,23 +2557,23 @@ components:
           minLength: 1
         image_key:
           anyOf:
-          - type: string
-            minLength: 1
-            maxLength: 512
-          - type: 'null'
+            - type: string
+              minLength: 1
+              maxLength: 512
+            - type: 'null'
         display_order:
           type: integer
           minimum: 0
           maximum: 9007199254740991
       anyOf:
-      - required:
-        - title
-      - required:
-        - content
-      - required:
-        - image_key
-      - required:
-        - display_order
+        - required:
+            - title
+        - required:
+            - content
+        - required:
+            - image_key
+        - required:
+            - display_order
       description: 定義済み更新項目を1つ以上指定する。未知のキーはZodが除去するため、未知のキーだけでは更新できない。 image_keyはothers/{x-event-id}/で始まるキー。
     User:
       type: object
@@ -2425,41 +2588,41 @@ components:
         role:
           type: string
         departmentId:
-          type: [string, 'null']
+          type: [ string, 'null' ]
           format: uuid
         createdAt:
           type:
-          - string
-          - 'null'
+            - string
+            - 'null'
           format: date-time
         updatedAt:
           type:
-          - string
-          - 'null'
+            - string
+            - 'null'
           format: date-time
         deletedAt:
           type:
-          - string
-          - 'null'
+            - string
+            - 'null'
           format: date-time
       required:
-      - id
-      - name
-      - email
-      - role
-      - departmentId
-      - createdAt
-      - updatedAt
-      - deletedAt
+        - id
+        - name
+        - email
+        - role
+        - departmentId
+        - createdAt
+        - updatedAt
+        - deletedAt
     RegisteredUser:
       allOf:
-      - $ref: '#/components/schemas/User'
-      - type: object
-        properties:
-          sessionVersion:
-            type: integer
-        required:
-        - sessionVersion
+        - $ref: '#/components/schemas/User'
+        - type: object
+          properties:
+            sessionVersion:
+              type: integer
+          required:
+            - sessionVersion
       description: 登録結果からpasswordを除去する。sessionVersionは登録時のセッション世代。
     AuthUser:
       type: object
@@ -2474,14 +2637,14 @@ components:
         role:
           type: string
         departmentId:
-          type: [string, 'null']
+          type: [ string, 'null' ]
           format: uuid
       required:
-      - id
-      - name
-      - email
-      - role
-      - departmentId
+        - id
+        - name
+        - email
+        - role
+        - departmentId
     AccessCode:
       type: object
       properties:
@@ -2503,17 +2666,17 @@ components:
           format: uuid
         createdAt:
           type:
-          - string
-          - 'null'
+            - string
+            - 'null'
           format: date-time
       required:
-      - id
-      - code
-      - eventName
-      - validFrom
-      - validTo
-      - createdBy
-      - createdAt
+        - id
+        - code
+        - eventName
+        - validFrom
+        - validTo
+        - createdBy
+        - createdAt
     Department:
       type: object
       properties:
@@ -2524,19 +2687,19 @@ components:
           type: string
         createdAt:
           type:
-          - string
-          - 'null'
+            - string
+            - 'null'
           format: date-time
         updatedAt:
           type:
-          - string
-          - 'null'
+            - string
+            - 'null'
           format: date-time
       required:
-      - id
-      - name
-      - createdAt
-      - updatedAt
+        - id
+        - name
+        - createdAt
+        - updatedAt
     TimetableDepartment:
       type: object
       properties:
@@ -2546,8 +2709,8 @@ components:
         name:
           type: string
       required:
-      - id
-      - name
+        - id
+        - name
     TimetableItem:
       type: object
       properties:
@@ -2569,8 +2732,8 @@ components:
           type: string
         description:
           type:
-          - string
-          - 'null'
+            - string
+            - 'null'
         isPublic:
           type: boolean
         departments:
@@ -2579,26 +2742,26 @@ components:
             $ref: '#/components/schemas/TimetableDepartment'
         createdAt:
           type:
-          - string
-          - 'null'
+            - string
+            - 'null'
           format: date-time
         updatedAt:
           type:
-          - string
-          - 'null'
+            - string
+            - 'null'
           format: date-time
       required:
-      - id
-      - eventId
-      - title
-      - startTime
-      - endTime
-      - location
-      - description
-      - isPublic
-      - departments
-      - createdAt
-      - updatedAt
+        - id
+        - eventId
+        - title
+        - startTime
+        - endTime
+        - location
+        - description
+        - isPublic
+        - departments
+        - createdAt
+        - updatedAt
     Room:
       type: object
       properties:
@@ -2616,17 +2779,17 @@ components:
           type: string
         preDayManagerId:
           type:
-          - string
-          - 'null'
+            - string
+            - 'null'
           format: uuid
         preDayManagerName:
           type:
-          - string
-          - 'null'
+            - string
+            - 'null'
         preDayPurpose:
           type:
-          - string
-          - 'null'
+            - string
+            - 'null'
         dayManagerId:
           type: string
           format: uuid
@@ -2636,33 +2799,33 @@ components:
           type: string
         notes:
           type:
-          - string
-          - 'null'
+            - string
+            - 'null'
         createdAt:
           type:
-          - string
-          - 'null'
+            - string
+            - 'null'
           format: date-time
         updatedAt:
           type:
-          - string
-          - 'null'
+            - string
+            - 'null'
           format: date-time
       required:
-      - id
-      - eventId
-      - buildingName
-      - floor
-      - roomName
-      - preDayManagerId
-      - preDayManagerName
-      - preDayPurpose
-      - dayManagerId
-      - dayManagerName
-      - dayPurpose
-      - notes
-      - createdAt
-      - updatedAt
+        - id
+        - eventId
+        - buildingName
+        - floor
+        - roomName
+        - preDayManagerId
+        - preDayManagerName
+        - preDayPurpose
+        - dayManagerId
+        - dayManagerName
+        - dayPurpose
+        - notes
+        - createdAt
+        - updatedAt
     Program:
       type: object
       properties:
@@ -2684,38 +2847,38 @@ components:
           format: date-time
         description:
           type:
-          - string
-          - 'null'
+            - string
+            - 'null'
         imageKey:
           type:
-          - string
-          - 'null'
+            - string
+            - 'null'
         imageUrl:
           type:
-          - string
-          - 'null'
+            - string
+            - 'null'
         createdAt:
           type:
-          - string
-          - 'null'
+            - string
+            - 'null'
           format: date-time
         updatedAt:
           type:
-          - string
-          - 'null'
+            - string
+            - 'null'
           format: date-time
       required:
-      - id
-      - eventId
-      - name
-      - location
-      - startTime
-      - endTime
-      - description
-      - imageKey
-      - imageUrl
-      - createdAt
-      - updatedAt
+        - id
+        - eventId
+        - name
+        - location
+        - startTime
+        - endTime
+        - description
+        - imageKey
+        - imageUrl
+        - createdAt
+        - updatedAt
     ShopItem:
       type: object
       properties:
@@ -2731,32 +2894,32 @@ components:
           type: integer
         description:
           type:
-          - string
-          - 'null'
+            - string
+            - 'null'
         imageKey:
           type: string
         imageUrl:
           type: string
         createdAt:
           type:
-          - string
-          - 'null'
+            - string
+            - 'null'
           format: date-time
         updatedAt:
           type:
-          - string
-          - 'null'
+            - string
+            - 'null'
           format: date-time
       required:
-      - id
-      - eventId
-      - name
-      - price
-      - description
-      - imageKey
-      - imageUrl
-      - createdAt
-      - updatedAt
+        - id
+        - eventId
+        - name
+        - price
+        - description
+        - imageKey
+        - imageUrl
+        - createdAt
+        - updatedAt
     OtherItem:
       type: object
       properties:
@@ -2772,12 +2935,12 @@ components:
           type: string
         imageKey:
           type:
-          - string
-          - 'null'
+            - string
+            - 'null'
         imageUrl:
           type:
-          - string
-          - 'null'
+            - string
+            - 'null'
         displayOrder:
           type: integer
         createdBy:
@@ -2785,25 +2948,25 @@ components:
           format: uuid
         createdAt:
           type:
-          - string
-          - 'null'
+            - string
+            - 'null'
           format: date-time
         updatedAt:
           type:
-          - string
-          - 'null'
+            - string
+            - 'null'
           format: date-time
       required:
-      - id
-      - eventId
-      - title
-      - content
-      - imageKey
-      - imageUrl
-      - displayOrder
-      - createdBy
-      - createdAt
-      - updatedAt
+        - id
+        - eventId
+        - title
+        - content
+        - imageKey
+        - imageUrl
+        - displayOrder
+        - createdBy
+        - createdAt
+        - updatedAt
     ValidationIssue:
       type: object
       properties:
@@ -2813,14 +2976,14 @@ components:
           type: array
           items:
             type:
-            - string
-            - integer
+              - string
+              - integer
         message:
           type: string
       required:
-      - code
-      - path
-      - message
+        - code
+        - path
+        - message
       additionalProperties: true
     Error:
       type: object
@@ -2832,14 +2995,14 @@ components:
           items:
             $ref: '#/components/schemas/ValidationIssue'
       required:
-      - error
+        - error
     Message:
       type: object
       properties:
         message:
           type: string
       required:
-      - message
+        - message
     DeletedId:
       type: object
       properties:
@@ -2847,7 +3010,7 @@ components:
           type: string
           format: uuid
       required:
-      - id
+        - id
     UploadedImage:
       type: object
       properties:
@@ -2855,7 +3018,7 @@ components:
           type: string
           description: アップロードしたR2キー。拡張子は元ファイル名から導出し、画像変換は行わない。
       required:
-      - imageKey
+        - imageKey
     SearchResult:
       type: object
       properties:
@@ -2880,11 +3043,11 @@ components:
           items:
             $ref: '#/components/schemas/OtherItem'
       required:
-      - timetable
-      - rooms
-      - programs
-      - shopItems
-      - otherItems
+        - timetable
+        - rooms
+        - programs
+        - shopItems
+        - otherItems
     HealthOK:
       type: object
       properties:
@@ -2893,8 +3056,8 @@ components:
         db:
           const: connected
       required:
-      - status
-      - db
+        - status
+        - db
     HealthUnavailable:
       type: object
       properties:
@@ -2903,13 +3066,13 @@ components:
         db:
           const: disconnected
       required:
-      - status
-      - db
+        - status
+        - db
     FileUpload:
       type: object
       properties:
         file:
           description: multipartのバイナリファイル。Fileとして受け取れるpartが必須。ファイルサイズ/MIMEのアプリ独自制限はない。
       required:
-      - file
+        - file
 x-source-revision: 009d4a7e69606014a329129ef4374d871f13b1bc

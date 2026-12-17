@@ -6,9 +6,6 @@ export const testAuthenticationContext = createMiddleware<{
     Variables: AuthVariables;
 }>(async (c, next) => {
     c.set('jwtSecret', c.env?.JWT_SECRET ?? '');
-    c.set('sessionValidator', {
-        execute: async (claims) => ({ success: true, data: claims }),
-    });
     c.set('departmentWriteCheck', { execute: async () => ({ success: true }) });
     await next();
 });

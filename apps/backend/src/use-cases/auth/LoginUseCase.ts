@@ -1,53 +1,54 @@
-import type { IUserRepository } from '@backend/src/infrastructure/repositories/user/IUserRepository';
-import { compare } from 'bcryptjs';
-import { sign } from 'hono/jwt';
+import type { IAuthenticationRepository } from '../../infrastructure/repositories/auth/IAuthenticationRepository';
+import { ACCOUNT_RESTRICTION_MESSAGES } from '../../infrastructure/validators/rolePolicy';
 import type { ILoginUseCase, LoginInput, LoginResult } from './ILoginUseCase';
-import { sessionUserError } from './sessionUserError';
-
-const TOKEN_EXPIRE_SECONDS = 60 * 60 * 24 * 7; // 7 days
 
 export class LoginUseCase implements ILoginUseCase {
-    constructor(private readonly userRepository: IUserRepository) {}
-
+    constructor(private readonly authentication: IAuthenticationRepository) {}
     async execute(input: LoginInput): Promise<LoginResult> {
         try {
-            const user = await this.userRepository.findByEmail(input.email);
-            if (!user || user.deletedAt !== null) {
-                return {
-                    success: false,
-                    error: 'メールアドレスまたはパスワードが正しくありません',
-                };
-            }
-
-            const passwordMatch = await compare(input.password, user.password);
-            if (!passwordMatch) {
-                return {
-                    success: false,
-                    error: 'メールアドレスまたはパスワードが正しくありません',
-                };
-            }
-
-            const error = sessionUserError(user);
-            if (error) return { success: false, error: error.error };
-            const exp = Math.floor(Date.now() / 1000) + TOKEN_EXPIRE_SECONDS;
-            const token = await sign(
-                {
-                    id: user.id,
-                    name: user.name,
-                    email: user.email,
-                    role: user.role,
-                    departmentId: user.departmentId,
-                    sessionVersion: user.sessionVersion,
-                    exp,
-                },
-                input.jwtSecret,
+            const response = await this.authentication.signIn(
+                input.email,
+                input.password,
+                input.headers,
             );
-
-            return { success: true, token };
+            if (!response.ok) {
+                if (response.status >= 500) {
+                    return {
+                        success: false,
+                        status: 503,
+                        error: 'ログイン処理中にエラーが発生しました',
+                    };
+                }
+                // 4xxの本文が壊れていても利用者の誤りを障害として扱わない。
+                const { message = '' } = (await response
+                    .json()
+                    .catch(() => ({}))) as { message?: string };
+                return {
+                    success: false,
+                    status:
+                        response.status === 429
+                            ? 429
+                            : response.status === 403
+                              ? 403
+                              : 401,
+                    error:
+                        response.status === 429
+                            ? '試行回数が多すぎます。しばらくしてから再試行してください'
+                            : response.status === 403 &&
+                                ACCOUNT_RESTRICTION_MESSAGES.includes(message)
+                              ? message
+                              : 'メールアドレスまたはパスワードが正しくありません',
+                };
+            }
+            return {
+                success: true,
+                data: { cookies: response.headers.getSetCookie() },
+            };
         } catch {
             return {
                 success: false,
                 error: 'ログイン処理中にエラーが発生しました',
+                status: 503,
             };
         }
     }

@@ -1,14 +1,12 @@
 'use server';
 
+import type { UserRole } from '@backend/src/infrastructure/validators/rolePolicy';
 import { logAction, logActionError } from '@frontend/app/lib/actionLogger';
 import {
     buildBackendUrl,
     fetchFromBackend,
 } from '@frontend/app/lib/backendFetch';
-import {
-    type AuthPayload,
-    decodeJwtPayload,
-} from '@frontend/app/lib/serverAuth';
+import { resolveAuth } from '@frontend/app/lib/serverAuth';
 import { cookies } from 'next/headers';
 
 type ActionResult = { success: true } | { success: false; error: string };
@@ -16,7 +14,7 @@ type UserEntry = {
     id: string;
     name: string;
     email: string;
-    role: 'user' | 'admin';
+    role: UserRole;
     departmentId?: string | null;
 };
 type UserRoleResult =
@@ -58,6 +56,7 @@ export async function changePasswordAction(data: {
                 error: body.error ?? 'パスワードの変更に失敗しました',
             };
         }
+        (await cookies()).delete('auth_token');
         return { success: true };
     } catch (err) {
         logActionError(
@@ -72,12 +71,13 @@ export async function changePasswordAction(data: {
 
 export async function updateUserRoleAction(
     userId: string,
-    role: 'user' | 'admin',
+    role: UserRole,
     departmentId?: string,
 ): Promise<UserRoleResult> {
     const authToken = await getAuthToken();
     if (!authToken) return { success: false, error: '認証が必要です' };
 
+    const currentUser = (await resolveAuth()).user;
     const endpoint = `/api/users/${userId}/role`;
     try {
         const res = await fetchFromBackend(endpoint, {
@@ -101,10 +101,20 @@ export async function updateUserRoleAction(
                 error: body.error ?? 'ロールの変更に失敗しました',
             };
         }
-        if (
-            role === 'user' &&
-            decodeJwtPayload<AuthPayload>(authToken)?.id === userId
-        ) {
+        // 管理者権限を自分で外した場合は、管理画面のセッションを終了する。
+        if (role !== 'admin' && currentUser?.id === userId) {
+            const logout = await fetchFromBackend('/api/auth/logout', {
+                method: 'POST',
+                headers: {
+                    Cookie: `auth_token=${authToken}`,
+                    Origin: new URL(buildBackendUrl('/api/auth/logout')).origin,
+                },
+            });
+            if (!logout.ok)
+                return {
+                    success: false,
+                    error: 'ロールは変更されましたが、ログアウトに失敗しました',
+                };
             (await cookies()).delete('auth_token');
             return { success: true, data: [] };
         }

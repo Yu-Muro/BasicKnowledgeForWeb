@@ -72,11 +72,11 @@ description: バックエンドに新しいドメインやリソースを追加�
     | Repository | `tests/infrastructure/repositories/<domain>/{Name}Repository.test.ts` | クエリチェーン / 並び順 |
     | Use Case | `tests/use-cases/<domain>/Get{Name}sUseCase.test.ts` | 成功/失敗分岐 |
     | Controller | `tests/presentation/controllers/{domain}Controller.test.ts` | HTTP ステータス / レスポンス |
-    | フィーチャー | `tests/features/{domain}.test.ts` | access_token / auth_token(admin) / 401 の分岐 |
+    | フィーチャー | `tests/features/{domain}.test.ts` | access_token / auth_token(admin・staff) / 401・403 の分岐 |
 
     Feature テストのポイント:
     - `JWT_SECRET` を `app.request(..., mockEnv)` の第3引数で渡す。
-    - `role=user` の `auth_token` は必ず `401` になることを確認。
+    - `auth_token` も `access_token` もなければ `401`、`role=user`（承認待ち）の `auth_token` は `403` になることを確認。
     - `access_token.payload.event_id` と `x-event-id` が一致しない場合の拒否もテスト。
 
 ## 完了チェックリスト

@@ -19,6 +19,12 @@ describe('LoginPage', () => {
         expect(screen.getByLabelText('メールアドレス')).toBeInTheDocument();
         expect(screen.getByLabelText('パスワード')).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'ログイン' })).toBeInTheDocument();
+        expect(
+            screen.getByText(
+                '部署スタッフ・管理者の方は、メールアドレスとパスワードでログインしてください',
+            ),
+        ).toBeInTheDocument();
+        expect(screen.getByText(/アクセスコードをお持ちの方は/)).toBeInTheDocument();
         expect(screen.getByRole('link', { name: 'こちら' })).toHaveAttribute(
             'href',
             '/access',
@@ -90,6 +96,23 @@ describe('LoginPage', () => {
                 screen.getByText('メールアドレスまたはパスワードが正しくありません'),
             ).toBeInTheDocument();
         });
+        expect(push).not.toHaveBeenCalled();
+    });
+
+    it('承認待ちのアカウントでは管理者の承認が必要なことを表示すること', async () => {
+        const user = userEvent.setup();
+        render(<LoginPage />);
+
+        await user.type(
+            screen.getByLabelText('メールアドレス'),
+            'pending@example.com',
+        );
+        await user.type(screen.getByLabelText('パスワード'), 'password123');
+        await user.click(screen.getByRole('button', { name: 'ログイン' }));
+
+        expect(
+            await screen.findByText('管理者の承認後にログインできます'),
+        ).toBeInTheDocument();
         expect(push).not.toHaveBeenCalled();
     });
 });

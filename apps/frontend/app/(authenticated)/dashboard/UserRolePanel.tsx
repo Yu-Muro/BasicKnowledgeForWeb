@@ -1,5 +1,6 @@
 'use client';
 
+import type { UserRole } from '@backend/src/infrastructure/validators/rolePolicy';
 import {
     deleteUserAction,
     updateUserDepartmentAction,
@@ -7,12 +8,13 @@ import {
 } from '@frontend/app/actions/dashboard';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, useTransition } from 'react';
+import { ROLE_OPTIONS, roleLabel } from './roleLabels';
 
 type User = {
     id: string;
     name: string;
     email: string;
-    role: 'user' | 'admin';
+    role: UserRole;
     departmentId?: string | null;
 };
 
@@ -22,16 +24,8 @@ type Props = {
     currentUserId: string;
 };
 
-const ROLE_LABELS: Record<string, string> = {
-    user: 'スタッフ',
-    admin: '管理者',
-};
-
-function buildSelectedRoles(users: User[]): Record<string, 'user' | 'admin'> {
-    return Object.fromEntries(users.map((u) => [u.id, u.role])) as Record<
-        string,
-        'user' | 'admin'
-    >;
+function buildSelectedRoles(users: User[]): Record<string, UserRole> {
+    return Object.fromEntries(users.map((u) => [u.id, u.role] as const));
 }
 
 export default function UserRolePanel({
@@ -43,7 +37,7 @@ export default function UserRolePanel({
     const [users, setUsers] = useState<User[]>(initialUsers);
     const [pendingId, setPendingId] = useState<string | null>(null);
     const [selectedRoles, setSelectedRoles] = useState<
-        Record<string, 'user' | 'admin'>
+        Record<string, UserRole>
     >(buildSelectedRoles(initialUsers));
     const [selectedDepartments, setSelectedDepartments] = useState<
         Record<string, string>
@@ -69,8 +63,9 @@ export default function UserRolePanel({
     const handleRoleChange = (userId: string) => {
         const newRole = selectedRoles[userId];
         if (!newRole) return;
-        if (newRole === 'user' && !selectedDepartments[userId]) {
-            setError('一般ユーザーには部署を選択してください');
+        const needsDepartment = newRole !== 'admin';
+        if (needsDepartment && !selectedDepartments[userId]) {
+            setError('管理者以外には部署を選択してください');
             return;
         }
 
@@ -83,7 +78,7 @@ export default function UserRolePanel({
             const result = await updateUserRoleAction(
                 userId,
                 newRole,
-                newRole === 'user' ? selectedDepartments[userId] : undefined,
+                needsDepartment ? selectedDepartments[userId] : undefined,
             );
             setPendingId(null);
             if (!result.success) {
@@ -95,7 +90,7 @@ export default function UserRolePanel({
                     }));
                 }
             } else {
-                if (userId === currentUserId && newRole === 'user') {
+                if (userId === currentUserId && newRole !== 'admin') {
                     router.replace('/login');
                     return;
                 }
@@ -105,12 +100,11 @@ export default function UserRolePanel({
                         ? {
                               ...user,
                               role: newRole,
-                              departmentId:
-                                  newRole === 'user'
-                                      ? selectedDepartments[userId]
-                                      : currentRole === 'admin'
-                                        ? user.departmentId
-                                        : null,
+                              departmentId: needsDepartment
+                                  ? selectedDepartments[userId]
+                                  : currentRole === 'admin'
+                                    ? user.departmentId
+                                    : null,
                           }
                         : user,
                 );
@@ -240,6 +234,11 @@ export default function UserRolePanel({
             </button>
         </div>
     );
+    const roleOptions = ROLE_OPTIONS.map((option) => (
+        <option key={option.value} value={option.value}>
+            {option.label}
+        </option>
+    ));
     const deleteControl = (user: User) => (
         <button
             type='button'
@@ -325,15 +324,13 @@ export default function UserRolePanel({
                                         onChange={(e) =>
                                             setSelectedRoles((prev) => ({
                                                 ...prev,
-                                                [user.id]: e.target.value as
-                                                    | 'user'
-                                                    | 'admin',
+                                                [user.id]: e.target
+                                                    .value as UserRole,
                                             }))
                                         }
                                         className='rounded border border-input bg-background px-2 py-1 text-sm'
                                     >
-                                        <option value='user'>スタッフ</option>
-                                        <option value='admin'>管理者</option>
+                                        {roleOptions}
                                     </select>
                                 </td>
                                 <td className='px-4 py-3'>
@@ -380,15 +377,12 @@ export default function UserRolePanel({
                                 onChange={(e) =>
                                     setSelectedRoles((prev) => ({
                                         ...prev,
-                                        [user.id]: e.target.value as
-                                            | 'user'
-                                            | 'admin',
+                                        [user.id]: e.target.value as UserRole,
                                     }))
                                 }
                                 className='flex-1 rounded border border-input bg-background px-2 py-1 text-sm'
                             >
-                                <option value='user'>スタッフ</option>
-                                <option value='admin'>管理者</option>
+                                {roleOptions}
                             </select>
                             <button
                                 type='button'
@@ -414,7 +408,7 @@ export default function UserRolePanel({
             <div className='mt-4 hidden'>
                 {users.map((u) => (
                     <span key={u.id} data-testid={`role-${u.id}`}>
-                        {ROLE_LABELS[u.role] ?? u.role}
+                        {roleLabel(u.role)}
                     </span>
                 ))}
             </div>

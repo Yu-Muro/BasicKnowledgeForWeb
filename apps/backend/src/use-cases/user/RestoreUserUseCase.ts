@@ -30,7 +30,7 @@ export class RestoreUserUseCase implements IRestoreUserUseCase {
             if (user.role !== 'admin' && !departmentId)
                 return {
                     success: false,
-                    error: '一般ユーザーには部署を指定してください',
+                    error: '管理者以外には部署を指定してください',
                     status: 400,
                 };
             if (

@@ -31,7 +31,7 @@ APIは `http://localhost:8080`、SQLは26257、DB管理UIは `http://localhost:8
 - [API一覧](../../docs/apis/README.md)がエンドポイント、Cookie、`x-event-id`の入口です。
 - データモデルは [src/db/schema.ts](src/db/schema.ts)、migrationは [drizzle](drizzle)を確認します。READMEへSQLの写しを置きません。
 - `routes → controllers → use cases → repositories → db` の境界、DI、Jestのモック手順は[開発リファレンス](../../docs/development-guide.md)を参照します。
-- `auth_token`はユーザー認証、`access_token`は会期単位の閲覧認証です。一般ユーザーの `auth_token` 単独ではコンテンツGETを許可しません。
+- `auth_token`はユーザー認証、`access_token`は会期単位の閲覧認証です。コンテンツGETは会期が一致する `access_token`、または管理者・部署スタッフ（`staff`）のDBセッションで許可し、承認待ち（`user`）は拒否します。
 
 ## コマンド
 
