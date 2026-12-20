@@ -9,7 +9,7 @@
         "@types/node": "^26.6.12",
         "esbuild-register": "^3.6.0",
         "jest": "^30.5.2",
-        "tsx": "^4.23.15",
+        "tsx": "^4.23.16",
         "wrangler": "^4.168.0"
     },
     "private": true,
